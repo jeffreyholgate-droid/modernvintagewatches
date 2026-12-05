@@ -424,7 +424,8 @@ export default function VirtualStudio() {
           <p>The oak study, composed around your original watch photograph.</p>
         </div>
         <div className="studio-status">
-          ● &nbsp; Private studio · Review before use
+          <Link to={itemId ? `/admin/portraits?item=${encodeURIComponent(itemId)}` : '/admin/portraits'}
+            className="underline underline-offset-4">Review cream lighting proofs</Link>
         </div>
       </header>
       <div className="studio-layout">

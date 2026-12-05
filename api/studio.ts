@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { verifyAdminToken } from "./_lib/auth.js";
+import { requireAdmin, verifyAdminToken } from "./_lib/auth.js";
 import { json, methodNotAllowed } from "./_lib/respond.js";
 import { parseRecipe, studioPresets } from "../lib/virtual-studio.js";
 import {
@@ -13,6 +13,7 @@ import { compositeWatch } from "./_lib/studio/render.js";
 import { photographWatch } from "./_lib/studio/photograph.js";
 import { openAIConfigured, openAITextModel } from "../server/openai-client.js";
 import { approveOakPhoto, checkPhotoStorage, inventoryStudioSource, resumeOakPhoto, serveOakPhoto, stageOakPhoto } from "./_lib/studio/gallery.js";
+import { servePortraitReview } from "./_lib/studio/portraits.js";
 
 export const config = { maxDuration: 180 };
 const MAX_BODY = 4_000_000;
@@ -116,6 +117,10 @@ const safeErrors = new Set([
 export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  if (req.method === 'GET' && (req.query?.portraits !== undefined || req.query?.portrait !== undefined)) {
+    if (!await requireAdmin(req, res)) return;
+    return servePortraitReview(req, res);
+  }
   const admin = await authorize(req);
   if (req.method === 'GET' && req.query?.photo !== undefined) {
     return serveOakPhoto(req.query.item, req.query.photo, admin, res);

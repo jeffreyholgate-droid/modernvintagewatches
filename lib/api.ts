@@ -7,6 +7,7 @@ import type {
   SourceCheck,
 } from "../api/_lib/order-operations";
 import type { WatchPhoto } from "./watch-photos";
+import type { MattePortrait } from "./matte-portraits";
 
 const TOKEN_KEY = "chronos_admin_token";
 const AUTH_CHANGE = "mvw-admin-auth-change";
@@ -55,9 +56,14 @@ export async function studioRender(
   return { imageDataUrl, manifest, proof: res.headers.get("X-Studio-Photo-Proof") ?? undefined };
 }
 
-export async function studioSavedPhoto(path: string): Promise<Blob> {
+export function fetchMattePortraits(signal: AbortSignal) {
+  return request<{ portraits: MattePortrait[] }>('/api/studio?portraits=1', { signal }, true);
+}
+
+export async function studioSavedPhoto(path: string, signal?: AbortSignal): Promise<Blob> {
   const token = getToken();
-  const res = await fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await fetch(`${API_BASE}${path}`, { signal, headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 401 && token === getToken()) clearToken();
   if (!res.ok) throw new Error("STUDIO_STORAGE_UNAVAILABLE");
   return res.blob();
 }

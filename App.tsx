@@ -4,6 +4,7 @@ import { Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminInventory from './pages/AdminInventory';
 import VirtualStudio from './pages/VirtualStudio';
+import MattePortraits from './pages/MattePortraits';
 import AdminOrders from './pages/AdminOrders';
 import PublicStore from './pages/PublicStore';
 import PublicItem from './pages/PublicItem';
@@ -50,6 +51,7 @@ const Navigation = () => {
               </div>
             </div>
             <div className="flex items-center gap-4"><Link to="/admin/studio" className="text-xs text-amber-400">Photo studio</Link>
+              <Link to="/admin/portraits" className="text-xs text-amber-400">Portraits</Link>
               {signedIn && <button type="button" onClick={clearToken} className="text-xs text-stone-400 hover:text-white">Sign out</button>}
               <Link to="/" className="flex items-center text-[9px] text-stone-400 hover:text-white border border-stone-800 px-4 py-1 rounded-full uppercase tracking-widest transition-colors">
               <i className="fa-solid fa-eye mr-2"></i> View Boutique
@@ -118,6 +120,7 @@ const App: React.FC = () => {
             <Route path="/admin/inventory" element={<RequireAdmin><AdminInventory /></RequireAdmin>} />
             <Route path="/admin/orders" element={<RequireAdmin><AdminOrders /></RequireAdmin>} />
             <Route path="/admin/studio" element={<RequireAdmin><VirtualStudio /></RequireAdmin>} />
+            <Route path="/admin/portraits" element={<RequireAdmin><MattePortraits /></RequireAdmin>} />
             <Route path="/admin/sync" element={<RequireAdmin><SyncStatus /></RequireAdmin>} />
             <Route path="/admin/settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />
             <Route path="*" element={
