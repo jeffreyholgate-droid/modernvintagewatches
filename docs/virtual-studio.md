@@ -12,7 +12,9 @@ Generate a private proof from the original photograph and that photograph’s ma
 node scripts/cream-portrait.cjs original.jpg keep-mask.png cream-proof.png 208 174 800
 ```
 
-The renderer measures the broad light and shade across the exposed surface in each source. It uses that measurement to shade the cream and retains the local contact shadow. A clipped white surround yields even cream. A source with too little usable background needs another photograph. Each proof has a JSON report recording the light estimate, file hashes and a check that the fully protected watch pixels match the original in the final PNG. Compare the mask edges, bracelet openings and supporting surface with the source before selecting the cover. A box rim or a cushion can remain visible after the colour changes.
+The renderer measures the broad light and shade across the exposed surface in each source. It increases the measured cream gradient by 20% in exposure stops about the middle cream tone, with a highlight limit. The local contact shadow comes from the source. A clipped white surround yields even cream. A source with too little usable background needs another photograph.
+
+Near the outline, the renderer samples the original watch and surrounding surface to estimate how much of each contributes to a partially covered pixel. This preserves the softness of the photographed edge. At uncertain reflections it gives the reviewed mask more weight. Each proof has a JSON report recording the light estimate, gradient contrast, file hashes and a check that every fully protected watch pixel matches the source in the final PNG. Compare the outline, bracelet openings and contact shadow with the source at full size before selecting the cover. A box rim or a cushion can remain visible after the colour changes.
 
 ## Imported watch galleries
 

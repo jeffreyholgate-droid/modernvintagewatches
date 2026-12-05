@@ -9,6 +9,8 @@ import sharp from 'sharp';
 const requireFromRoot = createRequire(path.join(process.cwd(), 'package.json'));
 const render = requireFromRoot('./scripts/cream-portrait.cjs');
 const width = 160, height = 200;
+const toLinear = (byte: number) => ((byte / 255 + .055) / 1.055) ** 2.4;
+const toByte = (light: number) => Math.round(255 * (1.055 * light ** (1 / 2.4) - .055));
 
 test('cream proofs follow opposing source gradients, keep real contact and preserve the watch', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'mvw-cream-'));
@@ -31,6 +33,7 @@ test('cream proofs follow opposing source gradients, keep real contact and prese
       await sharp(rgb, { raw: { width, height, channels: 3 } }).png().toFile(source);
       const report = await render({ source, mask, hero });
       assert.equal(report.changedCore, 0);
+      assert.equal(report.gradientContrast, 1.2);
       assert.equal(report.protectedInCrop, 30 * 80);
       const output = await sharp(hero).removeAlpha().raw().toBuffer();
       const red = (x: number, y: number) => output[3 * (y * width + x)];
@@ -39,6 +42,12 @@ test('cream proofs follow opposing source gradients, keep real contact and prese
         assert.equal(report.lighting.status, 'measured');
         assert.ok(direction * (red(140, 40) - red(20, 40)) > 12);
         assert.ok(red(99, 100) + 14 < red(110, 100));
+        // These two samples are on the shaded side, clear of the highlight limit.
+        const xs = direction === 1 ? [16, 48] : [144, 112];
+        const stops = (a: number, b: number) => Math.log2(toLinear(b) / toLinear(a));
+        const sampled = xs.map(x => rgb[3 * (40 * width + x)]);
+        const creamStops = stops(red(xs[0], 40), red(xs[1], 40));
+        assert.ok(Math.abs(creamStops - 1.2 * stops(sampled[0], sampled[1])) < .045);
       } else {
         assert.equal(report.lighting.status, 'flat');
         assert.equal(red(5, 5), red(145, 185));
@@ -48,6 +57,41 @@ test('cream proofs follow opposing source gradients, keep real contact and prese
     await sharp(Buffer.alloc(keep.length, 255), { raw: { width, height, channels: 1 } }).png().toFile(mask);
     await assert.rejects(render({ source: path.join(dir,'original.png'), mask, hero: path.join(dir,'unusable.png') }),
       /too little exposed background/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a soft photographed edge retains partial coverage beside a crisp protected edge', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'mvw-cream-edge-'));
+  try {
+    const keep = Buffer.alloc(width * height);
+    const rgb = Buffer.alloc(keep.length * 3, 180);
+    const product = 39;
+    const coverage = [.72, .34, .09];
+    const mix = (paper: number, alpha: number) => toByte(toLinear(product) * alpha + toLinear(paper) * (1 - alpha));
+    for (let y = 50; y < 150; y++) {
+      for (let x = 60; x < 98; x++) {
+        const i = y * width + x;
+        if (x < 95) keep[i] = 255;
+        rgb.fill(x < 95 ? product : mix(180, coverage[x - 95]), 3 * i, 3 * i + 3);
+      }
+    }
+    const source = path.join(dir, 'source.png'), mask = path.join(dir, 'mask.png'), hero = path.join(dir, 'proof.png');
+    await Promise.all([
+      sharp(rgb, { raw: { width, height, channels: 3 } }).png().toFile(source),
+      sharp(keep, { raw: { width, height, channels: 1 } }).png().toFile(mask),
+    ]);
+    const report = await render({ source, mask, hero });
+    const output = await sharp(hero).raw().toBuffer();
+    const red = (x: number) => output[3 * (100 * width + x)];
+    assert.equal(report.changedCore, 0);
+    assert.ok(report.edgeSamples > 0);
+    assert.equal(red(60), product);
+    assert.equal(red(59), 237);
+    for (const [i, alpha] of coverage.entries()) {
+      assert.ok(Math.abs(red(95 + i) - mix(237, alpha)) < 11, `coverage ${alpha}, got ${red(95 + i)}, expected ${mix(237, alpha)}`);
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
