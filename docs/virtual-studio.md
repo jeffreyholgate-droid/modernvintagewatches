@@ -2,6 +2,18 @@
 
 Open `/#/admin/studio` and sign in with the existing preview admin credentials. The Photo studio link is in the admin navigation.
 
+## Cream cover photographs
+
+Choose a face-on original with a readable dial, a visible case edge and a simple surface. Trace a protection mask at the original dimensions. White protects the watch. Black lets the cream appear on the surrounding surface and through genuine openings between links.
+
+Generate a private proof from the original photograph and that photograph’s mask. The optional three numbers are the left edge, top edge and width of a 4:5 crop in source pixels.
+
+```sh
+node scripts/cream-portrait.cjs original.jpg keep-mask.png cream-proof.png 208 174 800
+```
+
+The renderer measures the broad light and shade across the exposed surface in each source. It uses that measurement to shade the cream and retains the local contact shadow. A clipped white surround yields even cream. A source with too little usable background needs another photograph. Each proof has a JSON report recording the light estimate, file hashes and a check that the fully protected watch pixels match the original in the final PNG. Compare the mask edges, bracelet openings and supporting surface with the source before selecting the cover. A box rim or a cushion can remain visible after the colour changes.
+
 ## Imported watch galleries
 
 New imports appear in **Admin → Inventory** with an Oak Study approval count. Open the listing's Oak Study link, select the source photograph and process it in **Studio photograph** mode. Compare against the original at full size and inspect wear, the mask boundary and the contact shadow. Tick the review box, then choose **Approve and save to listing**. Repeat for each original. Unsuitable photographs block publication until the source gallery is corrected. Preparing and photographing remain explicit actions, so imports make no OpenAI requests.
