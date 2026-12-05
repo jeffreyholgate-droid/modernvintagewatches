@@ -73,8 +73,9 @@ const errors: Record<string, string> = {
   EXPORT_TOO_LARGE: "Choose a smaller output size, then render again.",
   SOURCE_CHANGED: "The source has changed. Prepare the photograph again.",
   LISTING_CHANGED: "Another review or source refresh changed this listing. Reopen it and check the latest photographs.",
-  STUDIO_REVIEW_EXPIRED: "This review has expired. Reopen the source and prepare a fresh result.",
+  STUDIO_REVIEW_EXPIRED: "This review link has expired. Generate a fresh scene to save it to the listing.",
   STUDIO_STORAGE_UNAVAILABLE: "Oak Study storage is unavailable. Your listing has not changed.",
+  INVALID_STUDIO_SESSION: "Choose a valid MVW studio session JSON file.",
   IMAGE_HOST_NOT_ALLOWED:
     "This image host is not configured. Download the source and use Upload photograph.",
 };
@@ -174,6 +175,8 @@ export default function VirtualStudio() {
     setRendered(null);
     setPhotographResult(null);
     setReviewed(false);
+    setCompare(false);
+    setEditing(false);
     setError("");
     setRecipe({ ...defaultRecipe });
   }
@@ -213,17 +216,69 @@ export default function VirtualStudio() {
     setExportReady(null);
     setEditing(false);
     setReviewed(false);
-    setPhotographResult(null);
-    setPhotoProof(undefined);
     const p = await run<StudioPrepared>("Preparing with OpenAI…", () =>
       studioRequest("POST", { action: "prepare", source, maskDataUrl }),
     );
     if (p) {
+      setPhotographResult(null);
+      setPhotoProof(undefined);
       setPrepared(p);
       setRecipe(p.recipe);
       setRendered(null);
       if (mode === "manual") await render(p, p.recipe);
     }
+  }
+  async function openSession(file: File) {
+    await run("Opening studio session…", async () => {
+      if (file.size > 15_000_000) throw new Error("INVALID_STUDIO_SESSION");
+      let v;
+      try {
+        v = JSON.parse(await file.text());
+      } catch {
+        throw new Error("INVALID_STUDIO_SESSION");
+      }
+      if (
+        v?.version !== 1 || !v.source || !v.prepared?.maskDataUrl ||
+        !v.prepared?.analysis?.sourceSha256
+      ) throw new Error("INVALID_STUDIO_SESSION");
+      const sessionRecipe = parseRecipe(v.recipe);
+      const scene = v.photographResult;
+      const validScene = scene &&
+        typeof scene.imageDataUrl === "string" &&
+        /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(scene.imageDataUrl) &&
+        scene.manifest?.renderMode === "source-matched-scene" &&
+        scene.manifest.sourceSha256 === v.prepared.analysis.sourceSha256 &&
+        scene.manifest.maskSha256 === v.prepared.analysis.maskSha256 &&
+        Number.isFinite(scene.manifest.width) && scene.manifest.width > 0 &&
+        Number.isFinite(scene.manifest.height) && scene.manifest.height > 0;
+      let linked: typeof listingPhoto = null;
+      let result: Rendered | null = validScene ? scene : null;
+      let resumeError = "";
+      if (v.galleryReview && result) {
+        try {
+          const restored = await studioRender({ action: "resume-photo", proof: v.galleryReview.proof });
+          const { itemId, url, sourceSha256, outputSha256 } = restored.manifest;
+          if (typeof itemId !== "string" || typeof url !== "string" ||
+              sourceSha256 !== result.manifest.sourceSha256 || outputSha256 !== result.manifest.outputSha256) {
+            throw new Error("INVALID_STUDIO_SESSION");
+          }
+          v.source = { url: oakSourceUrl(url) };
+          linked = { itemId, url };
+          result = { ...result, imageDataUrl: restored.imageDataUrl };
+        } catch (caught) {
+          const code = caught instanceof Error ? caught.message : "";
+          resumeError = errors[code] || "The listing review could not be restored. The saved image is available for comparison.";
+        }
+      }
+      setItemId(linked?.itemId ?? "");
+      choose(v.source, String(v.sourceName || "Saved session"), linked);
+      setPrepared(v.prepared);
+      setRecipe(sessionRecipe);
+      setPhotographResult(result);
+      if (linked) setPhotoProof(v.galleryReview.proof);
+      if (resumeError) setError(resumeError);
+      setMode(v.mode === "manual" || v.mode === undefined ? "manual" : "photograph");
+    });
   }
   async function photograph() {
     if (!source || !prepared || busy) return;
@@ -759,6 +814,7 @@ export default function VirtualStudio() {
                       recipe,
                       mode,
                       photographResult,
+                      ...(photoProof && listingPhoto ? { galleryReview: { proof: photoProof } } : {}),
                     },
                     "MVW-studio-session.json",
                   )
@@ -775,49 +831,8 @@ export default function VirtualStudio() {
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
                     if (!f) return;
-                    try {
-                      if (f.size > 12_000_000) throw Error();
-                      const v = JSON.parse(await f.text()),
-                        r = parseRecipe(v.recipe);
-                      if (
-                        v.version !== 1 ||
-                        !v.source ||
-                        !v.prepared?.maskDataUrl ||
-                        !v.prepared?.analysis?.sourceSha256
-                      )
-                        throw Error();
-                      choose(v.source, String(v.sourceName || "Saved session"));
-                      setPrepared(v.prepared);
-                      setRecipe(r);
-                      const savedScene = v.photographResult;
-                      if (
-                        savedScene &&
-                        typeof savedScene.imageDataUrl === "string" &&
-                        /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(
-                          savedScene.imageDataUrl,
-                        ) &&
-                        savedScene.manifest?.renderMode ===
-                          "source-matched-scene" &&
-                        savedScene.manifest.sourceSha256 ===
-                          v.prepared.analysis.sourceSha256 &&
-                        savedScene.manifest.maskSha256 ===
-                          v.prepared.analysis.maskSha256 &&
-                        Number.isFinite(savedScene.manifest.width) &&
-                        savedScene.manifest.width > 0 &&
-                        Number.isFinite(savedScene.manifest.height) &&
-                        savedScene.manifest.height > 0
-                      ) {
-                        setPhotographResult(savedScene);
-                      }
-                      setMode(
-                        v.mode === "manual" || v.mode === undefined
-                          ? "manual"
-                          : "photograph",
-                      );
-                    } catch {
-                      setError("Choose a valid MVW studio session JSON file.");
-                    }
                     e.target.value = "";
+                    await openSession(f);
                   }}
                 />
               </label>

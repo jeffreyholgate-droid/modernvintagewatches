@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import handler from "../api/studio.js";
 import { loadSource, pngUrl, digest } from "../api/_lib/studio/images.js";
-import { signStudioProof } from "../api/_lib/auth.js";
+import { signStudioProof, verifyStudioProof } from "../api/_lib/auth.js";
 function response() {
   return {
     statusCode: 0,
@@ -58,14 +58,20 @@ test("photograph API authenticates and checks source identity before paid reques
   assert.equal(res.body.error, "SOURCE_CHANGED");
   assert.equal(requests, 0);
 });
-test("photograph API returns reviewed-source mask identity without a second generation", async (t) => {
+test("a linked photograph stages the exact lossless result from one OpenAI request", async (t) => {
   const old = {
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     MVW_STUDIO_SERVICE_KEY: process.env.MVW_STUDIO_SERVICE_KEY,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    ADMIN_JWT_SECRET: process.env.ADMIN_JWT_SECRET,
   };
   process.env.OPENAI_API_KEY = "test-only-key";
   process.env.MVW_STUDIO_SERVICE_KEY =
     "studio-test-service-key-long-enough-123";
+  process.env.SUPABASE_URL = "https://oak-preview.example";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-storage-key";
+  process.env.ADMIN_JWT_SECRET = "test-oak-proof-secret";
   t.after(() => {
     for (const [key, value] of Object.entries(old)) {
       if (value === undefined) delete process.env[key];
@@ -114,8 +120,33 @@ test("photograph API returns reviewed-source mask identity without a second gene
     .png()
     .toBuffer();
   const source = await loadSource({ dataUrl: pngUrl(image) });
+  const itemId = "bdae6777-7aff-4187-ab2b-cb4120f4b55f";
+  const sellerUrl = "https://i.ebayimg.com/images/g/example/s-l500.jpg";
+  let stored: Buffer | undefined;
+  let storedPath = "";
   let requests = 0;
   t.mock.method(globalThis, "fetch", async (url: any, options: any) => {
+    const address = new URL(url);
+    if (address.origin === "https://oak-preview.example") {
+      if (address.pathname === "/rest/v1/items") {
+        return Response.json({
+          id: itemId, category: "WATCH", status: "ACTIVE", publish_state: "DRAFT",
+          first_seen_at: "2026-11-24T10:00:00Z", last_seen_at: "2026-11-24T10:00:00Z",
+          image_urls: [sellerUrl],
+        });
+      }
+      if (address.pathname === "/storage/v1/bucket/mvw-oak-study") {
+        return Response.json({ id: "mvw-oak-study", public: false });
+      }
+      assert.equal(options.method, "POST");
+      storedPath = address.pathname;
+      stored = Buffer.from(await new Response(options.body).arrayBuffer());
+      return Response.json({ Key: storedPath });
+    }
+    if (address.hostname === "i.ebayimg.com") {
+      assert.equal(address.pathname, "/images/g/example/s-l1600.jpg");
+      return new Response(new Uint8Array(image));
+    }
     requests++;
     assert.equal(url, "https://api.openai.com/v1/images/edits");
     const input = (options.body as FormData).getAll("image[]")[0] as Blob;
@@ -139,7 +170,7 @@ test("photograph API returns reviewed-source mask identity without a second gene
       },
       body: {
         action: "photograph",
-        source: { dataUrl: pngUrl(image) },
+        listing: { itemId, url: sellerUrl },
         sourceSha256: source.sha256,
         maskDataUrl: pngUrl(mask),
         responseFormat: "png",
@@ -158,6 +189,13 @@ test("photograph API returns reviewed-source mask identity without a second gene
   assert.equal(m.backgroundGenerated, true);
   assert.equal(m.protectedRgbVerified, true);
   assert.equal(res.headers["Content-Type"], "image/png");
+  assert.deepEqual(res.body, stored);
+  assert.equal(storedPath, `/storage/v1/object/mvw-oak-study/${itemId}/${m.outputSha256}.png`);
+  const proof = await verifyStudioProof(res.headers["X-Studio-Photo-Proof"]);
+  assert.equal(proof.itemId, itemId);
+  assert.equal(proof.url, sellerUrl);
+  assert.equal(proof.sourceSha256, source.sha256);
+  assert.equal(proof.outputSha256, m.outputSha256);
 });
 
 test("private Oak Study approvals require review and never expose a draft image to the shop", async (t) => {
@@ -218,9 +256,20 @@ test("private Oak Study approvals require review and never expose a draft image 
   };
   assert.equal((await confirm(false)).body.error, "REVIEW_REQUIRED");
   assert.equal((await confirm(true, "not-a-proof")).body.error, "STUDIO_REVIEW_EXPIRED");
+  const resumeRequest = { method: "POST", headers, body: { action: "resume-photo", proof } };
+  const denied = response();
+  await handler({ ...resumeRequest, headers: {} }, denied);
+  assert.equal(denied.statusCode, 401);
+  const resume = response();
+  await handler(resumeRequest, resume);
+  assert.equal(resume.statusCode, 200);
+  assert.deepEqual(resume.body, photo);
+  assert.deepEqual(JSON.parse(decodeURIComponent(resume.headers["X-Studio-Manifest"])),
+    { itemId, url, sourceSha256, outputSha256 });
+  assert.equal(saved.length, 0);
   assert.equal((await confirm(true)).statusCode, 200);
   assert.equal((await confirm(true)).statusCode, 200);
-  assert.equal(sourceRequests, 1);
+  assert.equal(sourceRequests, 2);
   assert.deepEqual(saved, [approved]);
   const image = async (auth = {}) => {
     const res = response();
@@ -228,9 +277,9 @@ test("private Oak Study approvals require review and never expose a draft image 
     return res;
   };
   assert.equal((await image()).statusCode, 404);
-  assert.equal(storageReads, 0);
+  assert.equal(storageReads, 1);
   assert.deepEqual((await image(headers)).body, photo);
   published = true;
   assert.deepEqual((await image()).body, photo);
-  assert.equal(storageReads, 2);
+  assert.equal(storageReads, 3);
 });

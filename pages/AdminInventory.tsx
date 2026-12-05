@@ -84,6 +84,8 @@ const AdminInventory: React.FC = () => {
       const code = caught instanceof Error ? caught.message : '';
       setError(code === 'OAK_STUDIO_REVIEW_REQUIRED'
         ? 'Approve every current source photograph in Oak Study before publishing.'
+        : code === 'LISTING_COPY_REQUIRED'
+          ? 'Add a reviewed title and a factual description before publishing.'
         : ['PHOTO_REVIEW_REQUIRED', 'LISTING_CHANGED'].includes(code)
         ? 'The source photos or availability changed. Refresh the inventory and review the current listing.'
         : 'Your changes could not be saved. The review is still open.');

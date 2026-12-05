@@ -12,7 +12,7 @@ import { prepareWatch } from "./_lib/studio/ai.js";
 import { compositeWatch } from "./_lib/studio/render.js";
 import { photographWatch } from "./_lib/studio/photograph.js";
 import { openAIConfigured, openAITextModel } from "../server/openai-client.js";
-import { approveOakPhoto, checkPhotoStorage, inventoryStudioSource, serveOakPhoto, stageOakPhoto } from "./_lib/studio/gallery.js";
+import { approveOakPhoto, checkPhotoStorage, inventoryStudioSource, resumeOakPhoto, serveOakPhoto, stageOakPhoto } from "./_lib/studio/gallery.js";
 
 export const config = { maxDuration: 180 };
 const MAX_BODY = 4_000_000;
@@ -152,6 +152,13 @@ export default async function handler(req: any, res: any) {
       if (input.reviewed !== true) throw new Error('REVIEW_REQUIRED');
       await approveOakPhoto(input.proof);
       return json(res, 200, { ok: true });
+    }
+    if (action === 'resume-photo') {
+      const result = await resumeOakPhoto(input.proof);
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('X-Studio-Manifest', encodeURIComponent(JSON.stringify(result.manifest)));
+      res.statusCode = 200;
+      return res.end(result.png);
     }
     if (!["prepare", "render", "compose", "photograph"].includes(action))
       return json(res, 400, { error: "INVALID_ACTION" });

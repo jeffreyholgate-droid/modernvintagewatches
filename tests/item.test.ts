@@ -141,6 +141,10 @@ test('publishing requires review of every current photo and rejects a stale writ
     assert.equal(forged.status, 409);
     assert.equal(writes, 0);
     saved = [approved];
+    const blankCopy = await request('PATCH', token, { publishStatus: 'PUBLISHED', oakCoverUrl: url, description: '  ' });
+    assert.equal(blankCopy.status, 409);
+    assert.equal(blankCopy.body.error, 'LISTING_COPY_REQUIRED');
+    assert.equal(writes, 0);
     const stale = await request('PATCH', token, { publishStatus: 'PUBLISHED', oakCoverUrl: url });
     assert.equal(stale.status, 409);
     assert.equal(stale.body.error, 'LISTING_CHANGED');

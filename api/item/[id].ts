@@ -54,6 +54,10 @@ export default async function handler(req: any, res: any) {
         if (!photos || photos.length !== urls.length) {
           return json(res, 409, { error: legacy && patch.oakCoverUrl === undefined ? 'PHOTO_REVIEW_REQUIRED' : 'OAK_STUDIO_REVIEW_REQUIRED' });
         }
+        if (!(allowed.titleBoutique ?? current.titleBoutique)?.trim() ||
+            !(allowed.description ?? current.description)?.trim()) {
+          return json(res, 409, { error: 'LISTING_COPY_REQUIRED' });
+        }
         if (!await publishReviewedWatch(current, allowed, photos)) {
           return json(res, 409, { error: 'LISTING_CHANGED' });
         }
