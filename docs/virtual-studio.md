@@ -2,6 +2,14 @@
 
 Open `/#/admin/studio` and sign in with the existing preview admin credentials. The Photo studio link is in the admin navigation.
 
+## Espresso leather portraits
+
+In **Photo studio**, choose a listing photograph or upload an original, then select **Espresso leather**. The server supplies the permanent Tudor reference as the second image. The seller’s photograph supplies the watch. Select the rotation that puts twelve o’clock at the top and inspect the protection mask around the crown, pushers and bracelet. A manual mask can be prepared without an AI request.
+
+The photograph action requests one OpenAI edit. The studio frames the product in a 4:5 portrait, restores the protected pixels from the geometrically fitted source and verifies the lossless master. It targets 1600 × 2000 and tries smaller 4:5 masters when the transport limit requires it. Regenerating requests another edit. Review the original and proof side by side, including wear, fine lettering, edge transitions and contact shadows. Reject a proof or approve it for export. The website rendition is an 800 × 1000 WebP at quality 88.
+
+Approving a linked photograph stages the WebP privately. A separate action sets it as the primary image on the enabled Vercel preview. The product page retains the original photographs. This uses the private storage and per-item preview cover in `db/migrations/20261206_espresso_preview.sql`. For a privately staged sample, the admin link `/#/admin/studio?item=<inventory-id>&espressoProof=1` opens the existing proof for review.
+
 ## Cream cover photographs
 
 Choose a face-on original with a readable dial, a visible case edge and a simple surface. Trace a protection mask at the original dimensions. White protects the watch. Black lets the cream appear on the surrounding surface and through genuine openings between links.

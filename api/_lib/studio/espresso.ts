@@ -1,0 +1,246 @@
+import sharp from "sharp";
+import type { LoadedSource } from "./images.js";
+
+export const espressoPrompt = `Image A, the first input, is the actual pre-owned watch for sale. Its position, upright orientation, proportions, camera angle and crop are already fixed for this portrait. Protect every detail of this watch, including all lettering, date, hands, markers, patina, wear, scratches, bracelet construction, plating, dial texture, reflections and finish. Preserve its photographed colour and sharpness. Never draw additional metal, links or strap outside its recorded silhouette.
+Image B, the second input, is the permanent style reference for Modern Vintage Watches. Use only its background atmosphere and materials. Never import its watch, sideways orientation, typography, watermark, or other branding.
+Edit the transparent mask region to create a seamless espresso-brown luxury studio with fine-grained natural chocolate leather under the watch. A soft front-left key light and gentle fill illuminate the surroundings in harmony with Image A. Let the leather fall softly toward near-black at the upper edges with a restrained vignette. Preserve believable contact and gradual shadow falloff at the actual support points. Use deep shadows #100906, background #26150D, leather #422616, and local warm highlights #67452D. Keep silver neutral and the dial legible. This is a refined, photorealistic frontal catalogue macro: natural depth of field, restrained texture, no horizon, no props, boxes, wood, artificial reflections, duplicate watch, added text or logos. Product accuracy overrides every style direction.`;
+
+export const espressoWorkingWidth = 1216;
+export type EspressoFrame = {
+  source: Buffer;
+  mask: Buffer;
+  contact?: Buffer;
+  sourceWidth: number;
+  sourceHeight: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  quarterTurns: number;
+};
+
+export async function espressoFrame(
+  source: LoadedSource,
+  mask: Buffer,
+  contactMask: Buffer | undefined,
+  turns = 0,
+): Promise<EspressoFrame> {
+  if (!Number.isInteger(turns) || turns < 0 || turns > 3)
+    throw Error("INVALID_PHOTOGRAPH_ORIENTATION");
+  const rotateMask = async (buf: Buffer) => {
+    const meta = await sharp(buf, { limitInputPixels: 24_000_000 }).metadata();
+    if (
+      meta.format !== "png" ||
+      (meta.pages ?? 1) !== 1 ||
+      meta.width !== source.width ||
+      meta.height !== source.height
+    )
+      throw Error("INVALID_MASK");
+    return sharp(buf)
+      .removeAlpha()
+      .rotate(turns * 90)
+      .greyscale()
+      .png()
+      .toBuffer();
+  };
+  const [photo, matte, contact] = await Promise.all([
+    sharp(source.normalized)
+      .rotate(turns * 90)
+      .ensureAlpha()
+      .png()
+      .toBuffer(),
+    rotateMask(mask),
+    contactMask ? rotateMask(contactMask) : undefined,
+  ]);
+  const { data, info } = await sharp(matte)
+    .greyscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let left = info.width,
+    top = info.height,
+    right = -1,
+    bottom = -1,
+    covered = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] <= 24) continue;
+    const x = i % info.width,
+      y = Math.floor(i / info.width);
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+    if (data[i] > 127) covered++;
+  }
+  if (covered < data.length * 0.002 || covered > data.length * 0.985)
+    throw Error("MASK_NEEDS_REVIEW");
+  const subjectWidth = right - left + 1,
+    subjectHeight = bottom - top + 1;
+  if (
+    Math.max(subjectWidth, subjectHeight) < 600 ||
+    Math.min(subjectWidth, subjectHeight) < 350
+  )
+    throw Error("SOURCE_TOO_SMALL_FOR_HERO");
+  // A broad crown or a wide bracelet stays inside the frame even when width limits the 83% height target.
+  const unit = Math.ceil(
+    Math.max(subjectHeight / (5 * 0.83), subjectWidth / (4 * 0.94)),
+  );
+  return {
+    source: photo,
+    mask: matte,
+    contact,
+    sourceWidth: info.width,
+    sourceHeight: info.height,
+    width: unit * 4,
+    height: unit * 5,
+    left: Math.round((left + right + 1 - unit * 4) / 2),
+    top: Math.round((top + bottom + 1 - unit * 5) / 2),
+    quarterTurns: turns,
+  };
+}
+
+/** Crop only source pixels intersecting the frame, then resize at bounded output dimensions.
+ * Product, matte and optional contact patch share the exact same source-to-portrait transform. */
+export async function espressoLayers(frame: EspressoFrame, width: number) {
+  const height = (width * 5) / 4;
+  const left = Math.max(frame.left, 0),
+    top = Math.max(frame.top, 0);
+  const right = Math.min(frame.left + frame.width, frame.sourceWidth);
+  const bottom = Math.min(frame.top + frame.height, frame.sourceHeight);
+  const project = (v: number) => Math.round((v * width) / frame.width);
+  const x = project(left - frame.left),
+    y = project(top - frame.top);
+  const layerWidth = project(right - frame.left) - x,
+    layerHeight = project(bottom - frame.top) - y;
+  async function layer(image: Buffer, isMask: boolean) {
+    const resized = sharp(image)
+      .extract({ left, top, width: right - left, height: bottom - top })
+      .resize(layerWidth, layerHeight, {
+        fit: "fill",
+        kernel: isMask ? "cubic" : "lanczos3",
+      });
+    const input = await (
+      isMask ? resized.greyscale() : resized.toColourspace("srgb").ensureAlpha()
+    )
+      .raw()
+      .toBuffer();
+    const channels = isMask ? 1 : 4;
+    const pixels = Buffer.alloc(
+      width * height * channels,
+      isMask ? 0 : Buffer.from([38, 21, 13, 255]),
+    );
+    for (let row = 0; row < layerHeight; row++) {
+      const start = row * layerWidth * channels;
+      input.copy(
+        pixels,
+        ((row + y) * width + x) * channels,
+        start,
+        start + layerWidth * channels,
+      );
+    }
+    return pixels;
+  }
+  const [rgba, watch, contact] = await Promise.all([
+    layer(frame.source, false),
+    layer(frame.mask, true),
+    frame.contact ? layer(frame.contact, true) : undefined,
+  ]);
+  const protectedPixels = Buffer.alloc(width * height);
+  let count = 0;
+  let product = 0;
+  let protectedProduct = 0;
+  for (let i = 0; i < watch.length; i++) {
+    if (watch[i] > 127) product++;
+    if (watch[i] >= 250) protectedProduct++;
+    const alpha = Math.max(watch[i], contact?.[i] ?? 0);
+    if (alpha && rgba[4 * i + 3] !== 255)
+      throw Error("PHOTOGRAPH_REQUIRES_OPAQUE_SOURCE");
+    if (alpha >= 250) {
+      protectedPixels[i] = 255;
+      count++;
+    }
+    watch[i] = alpha >= 250 ? 255 : alpha;
+  }
+  if (!protectedProduct || protectedProduct < product * 0.5)
+    throw Error("MASK_NEEDS_REVIEW");
+  return {
+    sourceRGBA: rgba,
+    blendAlpha: watch,
+    protectedPixels,
+    protectedPixelCount: count,
+    width,
+    height,
+  };
+}
+
+const linear = Float64Array.from({ length: 256 }, (_, index) => {
+  const value = index / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+});
+const encode = (v: number) =>
+  Math.max(
+    0,
+    Math.min(
+      255,
+      Math.round(
+        255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055),
+      ),
+    ),
+  );
+
+/** Remove the contribution of the seller's surface in a partially covered edge
+ * pixel. Sample the new leather outside the silhouette to avoid blending a
+ * generated watch edge back into the original one. */
+export function restoreLeatherEdge(
+  source: Buffer,
+  environment: Buffer,
+  matte: Buffer,
+  width: number,
+  height: number,
+  index: number,
+) {
+  const x = index % width,
+    y = Math.floor(index / width);
+  const dx =
+    matte[y * width + Math.max(0, x - 1)] -
+    matte[y * width + Math.min(width - 1, x + 1)];
+  const dy =
+    matte[Math.max(0, y - 1) * width + x] -
+    matte[Math.min(height - 1, y + 1) * width + x];
+  const length = Math.hypot(dx, dy);
+  if (!length) return false;
+  const original = [0, 0, 0],
+    replacement = [0, 0, 0];
+  let samples = 0;
+  for (let step = 2; step <= 9 && samples < 3; step++) {
+    const sx = Math.round(x + (step * dx) / length),
+      sy = Math.round(y + (step * dy) / length);
+    if (sx < 0 || sx >= width || sy < 0 || sy >= height) break;
+    const next = sy * width + sx;
+    if (matte[next]) {
+      if (samples) break;
+      continue;
+    }
+    if (source[next * 4 + 3] !== 255 || environment[next * 4 + 3] !== 255)
+      break;
+    for (let c = 0; c < 3; c++) {
+      original[c] += linear[source[next * 4 + c]];
+      replacement[c] += linear[environment[next * 4 + c]];
+    }
+    samples++;
+  }
+  if (!samples) return false;
+  const alpha = matte[index] / 255,
+    paper = (1 - alpha) / samples;
+  const rgb = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    const foreground = linear[source[index * 4 + c]] - paper * original[c];
+    // When local reflections or the chosen mask contradict the optical mixture,
+    // keep the ordinary matte composite rather than pulling highlights toward black.
+    if (foreground < -0.035 || foreground > alpha + 0.035) return false;
+    rgb[c] = encode(
+      Math.max(0, Math.min(alpha, foreground)) + paper * replacement[c],
+    );
+  }
+  environment.set(rgb, index * 4);
+  return true;
+}

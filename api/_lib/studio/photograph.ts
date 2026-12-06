@@ -4,12 +4,23 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { digest, type LoadedSource } from "./images.js";
 import {
+  espressoFrame,
+  espressoLayers,
+  espressoPrompt,
+  espressoWorkingWidth,
+  restoreLeatherEdge,
+  type EspressoFrame,
+} from "./espresso.js";
+import {
   editOpenAIEnvironment,
   openAIStudioSceneModel,
 } from "../../../server/openai-image-client.js";
 
 export type PhotographOptions = {
-  stylePreset?: "oak-study";
+  stylePreset?: "oak-study" | "espresso-leather";
+  quarterTurns?: number;
+  /** Server-selected transport budget. A JSON response carries base64 overhead. */
+  jsonResponse?: boolean;
   /** Server-selected asset only; public callers must not control this path. */
   referenceAssetPath?: string;
   /** Optional explicitly reviewed source support area. Never inferred from a silhouette. */
@@ -18,7 +29,8 @@ export type PhotographOptions = {
 export type PhotographManifest = {
   mode: "source-matched-scene";
   renderMode: "source-matched-scene";
-  stylePreset: "oak-study";
+  stylePreset: "oak-study" | "espresso-leather";
+  quarterTurns?: number;
   productGenerated: false;
   backgroundGenerated: true;
   sourceSha256: string;
@@ -65,6 +77,8 @@ export type PhotographCanvas = {
   sourceScale: number;
   protectedPixelCount: number;
   normalizedSourceSha256: string;
+  espresso?: EspressoFrame;
+  jsonResponse?: boolean;
 };
 
 const round16 = (n: number) => Math.ceil(n / 16) * 16;
@@ -418,7 +432,11 @@ export async function preparePhotographCanvas(
   mask: Buffer,
   options: PhotographOptions = {},
 ): Promise<PhotographCanvas> {
-  if (options.stylePreset !== undefined && options.stylePreset !== "oak-study")
+  if (
+    options.stylePreset !== undefined &&
+    options.stylePreset !== "oak-study" &&
+    options.stylePreset !== "espresso-leather"
+  )
     throw new Error("INVALID_PHOTOGRAPH_STYLE");
   if (
     !Number.isInteger(source.width) ||
@@ -428,6 +446,39 @@ export async function preparePhotographCanvas(
     source.width * source.height > 24_000_000
   )
     throw new Error("INVALID_IMAGE");
+  if (options.stylePreset === "espresso-leather") {
+    const frame = await espressoFrame(
+      source,
+      mask,
+      options.contactMask,
+      options.quarterTurns,
+    );
+    const layers = await espressoLayers(frame, espressoWorkingWidth);
+    const { width, height, blendAlpha, sourceRGBA } = layers;
+    const raw = { width, height, channels: 4 as const };
+    const maskRGBA = Buffer.alloc(width * height * 4, 255);
+    for (let i = 0; i < blendAlpha.length; i++)
+      maskRGBA[4 * i + 3] = blendAlpha[i];
+    const [image, editMask] = await Promise.all([
+      sharp(sourceRGBA, { raw }).png().toBuffer(),
+      sharp(maskRGBA, { raw }).png().toBuffer(),
+    ]);
+    return {
+      ...layers,
+      image,
+      editMask,
+      canvasWidth: width,
+      canvasHeight: height,
+      top: 0,
+      left: 0,
+      sourceScale: width / frame.width,
+      normalizedSourceSha256: digest(image),
+      espresso: frame,
+      jsonResponse: options.jsonResponse,
+    };
+  }
+  if (options.quarterTurns !== undefined && options.quarterTurns !== 0)
+    throw Error("INVALID_PHOTOGRAPH_ORIENTATION");
   const originalMask = await readMask(mask, source.width, source.height);
   let minX = source.width,
     minY = source.height,
@@ -570,9 +621,106 @@ async function restorePrepared(
   );
   if (!alignment.accepted)
     throw Object.assign(new Error("AI_SCENE_ALIGNMENT"), { alignment });
+  const { png, frame, sourceScale, normalizedSourceSha256 } =
+    await renderProtectedMaster(canvas, pixels);
+  const manifest: PhotographManifest = {
+    mode: "source-matched-scene",
+    renderMode: "source-matched-scene",
+    stylePreset: canvas.espresso ? "espresso-leather" : "oak-study",
+    ...(canvas.espresso ? { quarterTurns: canvas.espresso.quarterTurns } : {}),
+    productGenerated: false,
+    backgroundGenerated: true,
+    sourceSha256: source.sha256,
+    maskSha256: digest(mask),
+    outputSha256: digest(png),
+    normalizedSourceSha256,
+    protectedMaskSha256: digest(frame.protectedPixels),
+    protectedPixelCount: frame.protectedPixelCount,
+    protectedRgbVerified: true,
+    edgeBlend: true,
+    sourceScale,
+    width: frame.width,
+    height: frame.height,
+    model,
+    reviewRequired: true,
+    alignment,
+  };
+  return { png, manifest };
+}
+
+async function renderProtectedMaster(canvas: PhotographCanvas, pixels: Buffer) {
+  if (!canvas.espresso) {
+    const png = await blendAndVerify(canvas, pixels, false);
+    return {
+      png,
+      frame: canvas,
+      sourceScale: canvas.sourceScale,
+      normalizedSourceSha256: canvas.normalizedSourceSha256,
+    };
+  }
+  // Generate only the surroundings at the provider's working resolution. Sample
+  // the watch anew from the original for each candidate master, including fine dial detail.
+  const workingRaw = {
+    width: canvas.width,
+    height: canvas.height,
+    channels: 4 as const,
+  };
+  const limit = canvas.jsonResponse ? 2_950_000 : 4_300_000;
+  const widths = canvas.jsonResponse
+    ? [1600, 1280, 1024, 800]
+    : [1600, 1280, 1024];
+  for (const width of widths) {
+    const frame = await espressoLayers(canvas.espresso, width);
+    const raw = {
+      width: frame.width,
+      height: frame.height,
+      channels: 4 as const,
+    };
+    const environment = await sharp(pixels, { raw: workingRaw })
+      .resize(frame.width, frame.height)
+      .raw()
+      .toBuffer();
+    const png = await blendAndVerify(frame, environment, true);
+    if (png.length <= limit) {
+      const normalizedSourceSha256 = digest(
+        await sharp(frame.sourceRGBA, { raw }).png().toBuffer(),
+      );
+      return {
+        png,
+        frame,
+        normalizedSourceSha256,
+        sourceScale: width / canvas.espresso.width,
+      };
+    }
+  }
+  throw Error("EXPORT_TOO_LARGE");
+}
+
+async function blendAndVerify(
+  canvas: Pick<
+    PhotographCanvas,
+    "width" | "height" | "sourceRGBA" | "protectedPixels" | "blendAlpha"
+  >,
+  pixels: Buffer,
+  espresso: boolean,
+) {
   for (let i = 0; i < canvas.protectedPixels.length; i++) {
     if (pixels[i * 4 + 3] !== 255) throw new Error("AI_RESPONSE_INVALID");
     const a = canvas.blendAlpha[i];
+    if (
+      espresso &&
+      a > 0 &&
+      a < 255 &&
+      restoreLeatherEdge(
+        canvas.sourceRGBA,
+        pixels,
+        canvas.blendAlpha,
+        canvas.width,
+        canvas.height,
+        i,
+      )
+    )
+      continue;
     for (let channel = 0; channel < 3; channel++) {
       const offset = i * 4 + channel;
       pixels[offset] =
@@ -585,9 +733,10 @@ async function restorePrepared(
     }
     pixels[i * 4 + 3] = 255;
   }
-  const png = await sharp(pixels, {
+  const image = sharp(pixels, {
     raw: { width: canvas.width, height: canvas.height, channels: 4 },
-  })
+  });
+  const png = await (espresso ? image.removeAlpha() : image)
     .png({ compressionLevel: 9, adaptiveFiltering: true })
     .toBuffer();
   const verified = await sharp(png).ensureAlpha().raw().toBuffer();
@@ -597,28 +746,7 @@ async function restorePrepared(
         if (verified[i * 4 + c] !== canvas.sourceRGBA[i * 4 + c])
           throw new Error("PHOTOGRAPH_PRESERVATION_FAILED");
     }
-  const manifest: PhotographManifest = {
-    mode: "source-matched-scene",
-    renderMode: "source-matched-scene",
-    stylePreset: "oak-study",
-    productGenerated: false,
-    backgroundGenerated: true,
-    sourceSha256: source.sha256,
-    maskSha256: digest(mask),
-    outputSha256: digest(png),
-    normalizedSourceSha256: canvas.normalizedSourceSha256,
-    protectedMaskSha256: digest(canvas.protectedPixels),
-    protectedPixelCount: canvas.protectedPixelCount,
-    protectedRgbVerified: true,
-    edgeBlend: true,
-    sourceScale: canvas.sourceScale,
-    width: canvas.width,
-    height: canvas.height,
-    model,
-    reviewRequired: true,
-    alignment,
-  };
-  return { png, manifest };
+  return png;
 }
 
 /** Offline proof helper. Generated image must already match prepared canvas or source frame. */
@@ -638,9 +766,12 @@ export async function restorePhotographSource(
   );
 }
 
-async function environmentReference(assetPath?: string) {
+async function environmentReference(assetPath?: string, espresso = false) {
   if (!assetPath) return undefined;
-  const root = path.resolve(process.cwd(), "public", "studio");
+  const root = path.resolve(
+    process.cwd(),
+    ...(espresso ? ["server", "studio-assets"] : ["public", "studio"]),
+  );
   const resolved = path.resolve(process.cwd(), assetPath);
   const relative = path.relative(root, resolved);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
@@ -666,12 +797,18 @@ export async function photographWatch(
   options: PhotographOptions = {},
 ) {
   const canvas = await preparePhotographCanvas(source, mask, options);
-  const reference = await environmentReference(options.referenceAssetPath);
+  const espresso = options.stylePreset === "espresso-leather";
+  const reference = await environmentReference(
+    espresso
+      ? "server/studio-assets/espresso-reference.webp"
+      : options.referenceAssetPath,
+    espresso,
+  );
   const result = await editOpenAIEnvironment({
     image: canvas.image,
     mask: canvas.editMask,
     reference,
-    prompt: canonicalPrompt + supportPrompt,
+    prompt: espresso ? espressoPrompt : canonicalPrompt + supportPrompt,
     width: canvas.canvasWidth,
     height: canvas.canvasHeight,
   });

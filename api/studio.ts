@@ -12,7 +12,8 @@ import { prepareWatch } from "./_lib/studio/ai.js";
 import { compositeWatch } from "./_lib/studio/render.js";
 import { photographWatch } from "./_lib/studio/photograph.js";
 import { openAIConfigured, openAITextModel } from "../server/openai-client.js";
-import { approveOakPhoto, checkPhotoStorage, inventoryStudioSource, resumeOakPhoto, serveOakPhoto, stageOakPhoto } from "./_lib/studio/gallery.js";
+import { approveStudioPhoto, checkPhotoStorage, inventoryStudioSource, releaseEspressoCover, resumeOakPhoto, serveOakPhoto, stageOakPhoto } from "./_lib/studio/gallery.js";
+import { openEspressoProof, rejectEspressoProof } from "./_lib/studio/pending-espresso.js";
 import { servePortraitReview } from "./_lib/studio/portraits.js";
 
 export const config = { maxDuration: 180 };
@@ -93,6 +94,8 @@ const safeErrors = new Set([
   "SCENE_SOURCE_TOO_SMALL",
   "SOURCE_TOO_SMALL_FOR_HERO",
   "INVALID_PHOTOGRAPH_STYLE",
+  "INVALID_PHOTOGRAPH_ORIENTATION",
+  "ESPRESSO_PROOF_UNAVAILABLE",
   "INVALID_PHOTOGRAPH_REFERENCE",
   "INVALID_PHOTOGRAPH_REQUEST",
   "PHOTOGRAPH_REQUIRES_OPAQUE_SOURCE",
@@ -155,7 +158,17 @@ export default async function handler(req: any, res: any) {
       input.action;
     if (action === 'approve-photo') {
       if (input.reviewed !== true) throw new Error('REVIEW_REQUIRED');
-      await approveOakPhoto(input.proof);
+      return json(res, 200, { ok: true, ...await approveStudioPhoto(input.proof) });
+    }
+    if (action === 'open-espresso-proof' || action === 'reject-espresso-proof' || action === 'release-espresso-cover') {
+      if (!await requireAdmin(req, res)) return;
+      if (action === 'open-espresso-proof') return json(res, 200, await openEspressoProof(input.itemId));
+      if (action === 'reject-espresso-proof') {
+        await rejectEspressoProof(input.itemId, input.outputSha256);
+      } else {
+        if (input.confirmed !== true) throw Error('REVIEW_REQUIRED');
+        await releaseEspressoCover(input.previewApproval);
+      }
       return json(res, 200, { ok: true });
     }
     if (action === 'resume-photo') {
@@ -167,6 +180,9 @@ export default async function handler(req: any, res: any) {
     }
     if (!["prepare", "render", "compose", "photograph"].includes(action))
       return json(res, 400, { error: "INVALID_ACTION" });
+    if (action === "photograph" && input.stylePreset !== undefined &&
+        input.stylePreset !== "oak-study" && input.stylePreset !== "espresso-leather")
+      throw Error("INVALID_PHOTOGRAPH_STYLE");
     const linked = action === 'photograph' && input.listing !== undefined
       ? await inventoryStudioSource(input.listing?.itemId, input.listing?.url)
       : null;
@@ -199,7 +215,9 @@ export default async function handler(req: any, res: any) {
     const result =
       action === "photograph"
         ? await photographWatch(source, mask, {
-            stylePreset: "oak-study",
+            stylePreset: input.stylePreset ?? "oak-study",
+            quarterTurns: input.quarterTurns,
+            jsonResponse: input.responseFormat !== "png",
             referenceAssetPath: "public/studio/study-atmosphere-approved.jpg",
           })
         : await compositeWatch(source, mask, recipe);
@@ -255,7 +273,7 @@ export default async function handler(req: any, res: any) {
             ? 504
             : code === "AI_RESPONSE_INVALID"
               ? 502
-              : ['SOURCE_CHANGED', 'REVIEW_REQUIRED', 'LISTING_CHANGED', 'STUDIO_REVIEW_EXPIRED'].includes(code)
+              : ['SOURCE_CHANGED', 'REVIEW_REQUIRED', 'LISTING_CHANGED', 'STUDIO_REVIEW_EXPIRED', 'ESPRESSO_PROOF_UNAVAILABLE'].includes(code)
                 ? 409
                 : code === "REQUEST_TOO_LARGE" ||
                     code === "IMAGE_TOO_LARGE" ||

@@ -27,9 +27,27 @@ export async function verifyAdminToken(token: string) {
   return payload;
 }
 
-export async function signStudioProof(payload: { itemId: string; url: string; sourceSha256: string; outputSha256: string }) {
+type StudioProof = { itemId: string; url: string; sourceSha256: string; outputSha256: string;
+  stylePreset?: 'espresso-leather'; operatorStaged?: true };
+
+export async function signStudioProof(payload: StudioProof) {
   return await new SignJWT(payload).setProtectedHeader({ alg: 'HS256' })
     .setAudience('mvw-oak-photo-review').setExpirationTime('12h').sign(getSecret());
+}
+
+export async function signEspressoApproval(payload: StudioProof & { webSha256: string; previousWebSha256: string | null }) {
+  return new SignJWT(payload).setProtectedHeader({ alg: 'HS256' })
+    .setAudience('mvw-espresso-preview-release').setExpirationTime('12h').sign(getSecret());
+}
+
+export async function verifyEspressoApproval(token: string) {
+  try {
+    return (await jwtVerify(token, getSecret(), {
+      audience: 'mvw-espresso-preview-release', algorithms: ['HS256'],
+    })).payload;
+  } catch {
+    throw new Error('STUDIO_REVIEW_EXPIRED');
+  }
 }
 
 export async function verifyStudioProof(token: string) {

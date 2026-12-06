@@ -4,6 +4,8 @@ export type MaskPoint = [number, number];
 export type PhotoMask = { width: number; height: number; outlines: MaskPoint[][] };
 export type OakPhoto = { itemId: string; outputSha256: string; sourceSha256: string };
 export type WatchPhoto = { url: string; tone: PhotoTone; mask?: PhotoMask; oak?: OakPhoto };
+export type EspressoRelease = { sourceUrl: string; sourceSha256: string; masterSha256: string; webSha256: string };
+export type StudioCover = { sourceUrl: string; imageUrl: string };
 
 export const photoHashPattern = /^[a-f0-9]{64}$/;
 export const studioItemPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -120,11 +122,16 @@ export function displayWatchPhotos(urls: unknown, review: unknown): WatchPhoto[]
   return parsePhotoReview(review, images) ?? images.map(url => ({ url, tone: 'original' }));
 }
 
-export type DisplayPhoto = WatchPhoto & { creamUrl?: string };
+export type DisplayPhoto = WatchPhoto & { creamUrl?: string; espressoUrl?: string };
 
 export function storefrontPhotos(item?: {
-  imageUrls: string[]; photoReview?: WatchPhoto[] | null; creamCover?: { sourceUrl: string; imageUrl: string };
+  imageUrls: string[]; photoReview?: WatchPhoto[] | null; creamCover?: StudioCover; espressoCover?: StudioCover;
 }): DisplayPhoto[] {
+  const espresso = item?.espressoCover;
+  if (espresso && item?.imageUrls.includes(espresso.sourceUrl)) {
+    const originals = displayWatchPhotos(item.imageUrls, null);
+    return [{ url: espresso.sourceUrl, espressoUrl: espresso.imageUrl, tone: 'original' }, ...originals];
+  }
   const cover = item?.creamCover;
   if (cover && item?.imageUrls.includes(cover.sourceUrl)) {
     return [{ url: cover.sourceUrl, creamUrl: cover.imageUrl, tone: 'original' }];

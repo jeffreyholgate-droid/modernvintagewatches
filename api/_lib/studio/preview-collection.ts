@@ -2,6 +2,7 @@ import { Category, PublishState } from '../../../types.js';
 import { photoHashPattern, studioItemPattern, watchPhotoUrls } from '../../../lib/watch-photos.js';
 import { publicWatchGallery, type AppStateItem } from '../db.js';
 import { portraitStorage } from './portraits.js';
+import { espressoPath, espressoStorage } from './espresso-storage.js';
 
 type Cover = { itemId: string; sourceUrl: string; outputSha256: string };
 
@@ -24,9 +25,14 @@ export function readCoverRelease(value: unknown): Map<string, Cover> {
 
 export function selectShopCovers(items: AppStateItem[], covers: Map<string, Cover>) {
   return items.filter(item => item.category === Category.WATCH && item.status === 'ACTIVE')
-    .flatMap(item => {
+    .flatMap<{ item: AppStateItem; cover?: Cover; path: string; espresso?: true }>(item => {
       const cover = covers.get(item.id);
       const eligible = item.publishStatus === PublishState.PUBLISHED || item.publishStatus === PublishState.DRAFT;
+      const approved = item.espressoRelease;
+      if (eligible && approved && item.imageUrls.includes(approved.sourceUrl)) {
+        return [{item, espresso: true, path: espressoPath(item.id, approved.webSha256),
+          cover: {itemId: item.id, sourceUrl: approved.sourceUrl, outputSha256: approved.webSha256}}];
+      }
       if (eligible && cover && item.imageUrls.includes(cover.sourceUrl)) {
         return [{ item, cover, path: `v1/${item.id}/${cover.outputSha256}.png` }];
       }
@@ -42,21 +48,28 @@ export async function previewShopItems(items: AppStateItem[]): Promise<AppStateI
   const release = await bucket.download('v1/storefront.json');
   if (release.error || !release.data || release.data.size > 1_000_000) throw Error('Preview release unavailable');
   const selected = selectShopCovers(items, readCoverRelease(JSON.parse(await release.data.text())));
-  const paths = selected.flatMap(row => row.path ? [row.path] : []);
+  const creamPaths = selected.filter(row => row.path && !row.espresso).map(row => row.path);
+  const espressoPaths = selected.filter(row => row.espresso).map(row => row.path);
   const urls = new Map<string, string>();
-  if (paths.length) {
-    const signed = await bucket.createSignedUrls(paths, 14400);
+  async function sign(paths: string[], storage: typeof bucket) {
+    const signed = await storage.createSignedUrls(paths, 14400);
     if (signed.error || !signed.data) throw Error('Preview covers unavailable');
     for (const entry of signed.data) {
       if (entry.error || !entry.path || !entry.signedUrl) throw Error('Preview cover unavailable');
       urls.set(entry.path, entry.signedUrl);
     }
   }
-  return selected.map(({ item, cover, path }) => {
+  await Promise.all([
+    creamPaths.length && sign(creamPaths, bucket),
+    espressoPaths.length && espressoStorage().then(storage => sign(espressoPaths, storage)),
+  ]);
+  return selected.map(({ item, cover, path, espresso }) => {
     const visible = publicWatchGallery(item);
     if (!cover) return visible;
     const imageUrl = urls.get(path);
     if (!imageUrl) throw Error('Preview cover unavailable');
+    if (espresso) return { ...visible, photoReview: null, imageUrls: watchPhotoUrls(item.imageUrls),
+      espressoCover: { sourceUrl: cover.sourceUrl, imageUrl } };
     return { ...visible, photoReview: null, imageUrls: [cover.sourceUrl],
       creamCover: { sourceUrl: cover.sourceUrl, imageUrl } };
   });

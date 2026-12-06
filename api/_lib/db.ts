@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Category, PublishState, EbayItem } from '../../types.js';
 import type { InventoryRefreshPlan } from '../../server/inventory-refresh.js';
 import { DEFAULT_PRICING_POLICY, normalizePricingPolicy, marginBasisPoints, type PricingPolicy } from './pricing.js';
-import { parsePhotoReview, watchPhotoUrls, type WatchPhoto } from '../../lib/watch-photos.js';
+import { parsePhotoReview, watchPhotoUrls, photoHashPattern, type WatchPhoto, type EspressoRelease, type StudioCover } from '../../lib/watch-photos.js';
 
 export interface AppStateItem extends EbayItem {
   titleBoutique?: string;
@@ -11,7 +11,9 @@ export interface AppStateItem extends EbayItem {
   score: number;
   photoReview?: WatchPhoto[] | null;
   oakPhotoReview?: WatchPhoto[];
-  creamCover?: { sourceUrl: string; imageUrl: string };
+  creamCover?: StudioCover;
+  espressoCover?: StudioCover;
+  espressoRelease?: EspressoRelease;
 }
 
 export interface Settings {
@@ -28,7 +30,7 @@ export interface Settings {
 
 /** Legacy listings retain their existing cover until the full gallery is reviewed. */
 export function publicWatchGallery(item: AppStateItem): AppStateItem {
-  const { oakPhotoReview, ...publicItem } = item;
+  const { oakPhotoReview, espressoRelease, ...publicItem } = item;
   return item.photoReview ? publicItem : { ...publicItem, imageUrls: watchPhotoUrls(item.imageUrls).slice(0, 1) };
 }
 
@@ -202,6 +204,7 @@ export async function upsertItems(newItems: AppStateItem[]): Promise<number> {
           if (JSON.stringify(existing.imageUrls) !== JSON.stringify(updated.imageUrls)) {
             updated.photoReview = null;
             updated.oakPhotoReview = [];
+            delete updated.espressoRelease;
             if (updated.publishStatus === PublishState.PUBLISHED) updated.publishStatus = PublishState.DRAFT;
           }
           mem.items[index] = updated;
@@ -395,6 +398,7 @@ function itemToRowPatch(p: Partial<AppStateItem>) {
 function rowToItem(r: any): AppStateItem {
   const studioPhotos = Array.isArray(r.oak_photo_review) ? r.oak_photo_review : [];
   const urls = watchPhotoUrls(r.image_urls);
+  const espresso = r.espresso_preview_cover;
   return {
     id: r.id,
     ebayItemId: r.ebay_item_id,
@@ -411,6 +415,12 @@ function rowToItem(r: any): AppStateItem {
     locationCountry: r.location_country,
     imageUrls: Array.isArray(r.image_urls) ? r.image_urls : (r.image_urls || []),
     photoReview: parsePhotoReview(r.photo_review, urls),
+    ...(espresso && urls.includes(espresso.sourceUrl) &&
+      [espresso.sourceSha256, espresso.masterSha256, espresso.webSha256].every(value =>
+        typeof value === 'string' && photoHashPattern.test(value)) ? { espressoRelease: {
+        sourceUrl: espresso.sourceUrl, sourceSha256: espresso.sourceSha256,
+        masterSha256: espresso.masterSha256, webSha256: espresso.webSha256,
+      }} : {}),
     oakPhotoReview: studioPhotos.flatMap(photo => {
       if (!urls.includes(photo?.url)) return [];
       const entry = parsePhotoReview([photo], [photo.url])?.[0];

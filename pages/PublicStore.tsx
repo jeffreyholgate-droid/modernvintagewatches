@@ -23,7 +23,7 @@ const PublicStore: React.FC = () => {
     setLoadError(false);
     fetchPublicItems()
       .then(value => { if (alive) setItems(value.filter(item => item.category === Category.WATCH &&
-        (item.publishStatus === PublishState.PUBLISHED || item.creamCover))); })
+        (item.publishStatus === PublishState.PUBLISHED || item.creamCover || item.espressoCover))); })
       .catch(() => { if (alive) setLoadError(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };

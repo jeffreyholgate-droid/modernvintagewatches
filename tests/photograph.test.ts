@@ -10,6 +10,11 @@ import {
   type PhotographCanvas,
 } from "../api/_lib/studio/photograph.js";
 import { editOpenAIEnvironment } from "../server/openai-image-client.js";
+import {
+  espressoFrame,
+  espressoLayers,
+  restoreLeatherEdge,
+} from "../api/_lib/studio/espresso.js";
 
 async function fixture(
   width = 760,
@@ -382,6 +387,150 @@ test("environment generation makes one bounded multipart edit and restores the p
   } finally {
     restore();
   }
+});
+
+test("espresso locks the permanent style reference, quarter-turns the original and verifies the 4:5 master", async () => {
+  const { source, mask } = await fixture(1000, 800, {
+    left: 65,
+    top: 105,
+    width: 720,
+    height: 430,
+  });
+  const keep = await espressoFrame(source, mask, undefined, 1);
+  const layers = await espressoLayers(keep, 1600);
+  let firstX = 1600,
+    lastX = -1,
+    firstY = 2000,
+    lastY = -1;
+  for (let i = 0; i < layers.protectedPixels.length; i++) {
+    if (!layers.protectedPixels[i]) continue;
+    const x = i % 1600,
+      y = Math.floor(i / 1600);
+    firstX = Math.min(firstX, x);
+    lastX = Math.max(lastX, x);
+    firstY = Math.min(firstY, y);
+    lastY = Math.max(lastY, y);
+  }
+  assert.ok(
+    (lastY - firstY + 1) / 2000 >= 0.8 && (lastY - firstY + 1) / 2000 <= 0.85,
+  );
+  assert.ok(Math.abs((firstX + lastX) / 2 - 799.5) < 2);
+  assert.ok(Math.abs((firstY + lastY) / 2 - 999.5) < 2);
+  let requests = 0;
+  const restore = mockFetch(async (url, init) => {
+    requests++;
+    assert.equal(String(url), "https://api.openai.com/v1/images/edits");
+    const form = init?.body as FormData;
+    assert.equal(form.get("size"), "1216x1520");
+    const images = form.getAll("image[]") as File[];
+    assert.equal(images.length, 2);
+    assert.match(
+      String(form.get("prompt")),
+      /second input.*permanent style reference/,
+    );
+    const expected = await sharp("server/studio-assets/espresso-reference.webp")
+      .resize({
+        width: 1024,
+        height: 1024,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .png()
+      .toBuffer();
+    assert.deepEqual(Buffer.from(await images[1].arrayBuffer()), expected);
+    const working = await sharp(Buffer.from(await images[0].arrayBuffer()))
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+    const alpha = await sharp(
+      Buffer.from(await (form.get("mask") as File).arrayBuffer()),
+    )
+      .extractChannel(3)
+      .raw()
+      .toBuffer();
+    for (let i = 0; i < alpha.length; i++) {
+      if (alpha[i] === 0) working.set([38, 21, 13, 255], i * 4);
+    }
+    const scene = await sharp(working, {
+      raw: { width: 1216, height: 1520, channels: 4 },
+    })
+      .png()
+      .toBuffer();
+    return Response.json({ data: [{ b64_json: scene.toString("base64") }] });
+  });
+  try {
+    const result = await photographWatch(source, mask, {
+      stylePreset: "espresso-leather",
+      quarterTurns: 1,
+    });
+    assert.equal(requests, 1);
+    assert.deepEqual(
+      [result.manifest.width, result.manifest.height],
+      [1600, 2000],
+    );
+    assert.equal(result.manifest.stylePreset, "espresso-leather");
+    assert.equal(result.manifest.quarterTurns, 1);
+    assert.equal(
+      result.manifest.protectedPixelCount,
+      layers.protectedPixelCount,
+    );
+    assert.equal(result.manifest.outputSha256, digest(result.png));
+    const raw = await sharp(result.png).ensureAlpha().raw().toBuffer();
+    assert.deepEqual([...raw.subarray(0, 4)], [38, 21, 13, 255]);
+    for (let i = 0; i < layers.protectedPixels.length; i++) {
+      if (
+        layers.protectedPixels[i] &&
+        raw.readUInt32LE(i * 4) !== layers.sourceRGBA.readUInt32LE(i * 4)
+      ) {
+        assert.fail("Original product pixels changed in the final portrait");
+      }
+    }
+    await assert.rejects(
+      photographWatch(source, mask, {
+        stylePreset: "espresso-leather",
+        quarterTurns: 4,
+      }),
+      /INVALID_PHOTOGRAPH_ORIENTATION/,
+    );
+    assert.equal(requests, 1);
+  } finally {
+    restore();
+  }
+});
+
+test("the new leather replaces only the photographed paper fraction in a mixed edge", () => {
+  const width = 11,
+    height = 5,
+    edge = 2 * width + 4;
+  const source = Buffer.alloc(width * height * 4, 255),
+    scene = Buffer.alloc(source.length),
+    matte = Buffer.alloc(width * height);
+  const paper = [240, 230, 220],
+    leather = [45, 30, 20],
+    metal = [95, 100, 105];
+  const mixed = (a: number, b: number) => {
+    const decode = (v: number) => ((v / 255 + 0.055) / 1.055) ** 2.4;
+    return Math.round(
+      255 *
+        (1.055 * ((128 * decode(a) + 127 * decode(b)) / 255) ** (1 / 2.4) -
+          0.055),
+    );
+  };
+  for (let i = 0; i < matte.length; i++) {
+    const x = i % width;
+    source.set(
+      x < 4 ? metal : x === 4 ? metal.map((v, c) => mixed(v, paper[c])) : paper,
+      i * 4,
+    );
+    scene.set([...leather, 255], i * 4);
+    matte[i] = x < 4 ? 255 : x === 4 ? 128 : 0;
+  }
+  assert.equal(
+    restoreLeatherEdge(source, scene, matte, width, height, edge),
+    true,
+  );
+  for (let c = 0; c < 3; c++)
+    assert.ok(Math.abs(scene[4 * edge + c] - mixed(metal[c], leather[c])) <= 2);
 });
 
 test("image-edit transport sanitizes provider errors and never retries paid work", async () => {

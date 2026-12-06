@@ -5,16 +5,20 @@ import type { AppStateItem } from "../lib/store";
 import { oakPhotoPath, oakSourceUrl, watchPhotoUrls } from "../lib/watch-photos";
 import {
   defaultRecipe,
+  matchesPhotographSettings,
   parseRecipe,
   studioPresets,
   sourceNeedsReview,
   type StudioRecipe,
   type StudioPrepared,
   type StudioSource,
+  type PhotographStyle,
+  type QuarterTurns,
 } from "../lib/virtual-studio";
 import StudioMaskEditor from "./StudioMaskEditor";
 import "./virtual-studio.css";
 type Rendered = { imageDataUrl: string; manifest: Record<string, any> };
+type Exported = Rendered & { webUrl?: string };
 type StudioMode = "photograph" | "manual";
 const errors: Record<string, string> = {
   AI_NOT_CONFIGURED:
@@ -74,7 +78,10 @@ const errors: Record<string, string> = {
   SOURCE_CHANGED: "The source has changed. Prepare the photograph again.",
   LISTING_CHANGED: "Another review or source refresh changed this listing. Reopen it and check the latest photographs.",
   STUDIO_REVIEW_EXPIRED: "This review link has expired. Generate a fresh scene to save it to the listing.",
-  STUDIO_STORAGE_UNAVAILABLE: "Oak Study storage is unavailable. Your listing has not changed.",
+  STUDIO_STORAGE_UNAVAILABLE: "Studio storage is unavailable. Try saving your approved photograph again.",
+  INVALID_STUDIO_LISTING: "This listing is no longer eligible for an espresso cover.",
+  ESPRESSO_PROOF_UNAVAILABLE: "This private proof could not be opened. Choose a listing photograph to continue.",
+  WEBP_EXPORT_FAILED: "This browser could not create the WebP. Try exporting again in Chrome.",
   INVALID_STUDIO_SESSION: "Choose a valid MVW studio session JSON file.",
   IMAGE_HOST_NOT_ALLOWED:
     "This image host is not configured. Download the source and use Upload photograph.",
@@ -100,6 +107,23 @@ function readFile(f: Blob): Promise<string> {
     r.readAsDataURL(f);
   });
 }
+
+async function webPortrait(master: string): Promise<string> {
+  const image = new Image();
+  image.src = master;
+  await image.decode();
+  if (image.naturalWidth * 5 !== image.naturalHeight * 4) throw new Error("AI_SCENE_INVALID");
+  const canvas = document.createElement("canvas");
+  canvas.width = 800;
+  canvas.height = 1000;
+  const context = canvas.getContext("2d", { alpha: false });
+  if (!context) throw new Error("WEBP_EXPORT_FAILED");
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const webp = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", .88));
+  if (!webp || webp.type !== "image/webp") throw new Error("WEBP_EXPORT_FAILED");
+  return URL.createObjectURL(webp);
+}
 export default function VirtualStudio() {
   const [params] = useSearchParams(),
     [items, setItems] = useState<AppStateItem[]>([]),
@@ -111,9 +135,14 @@ export default function VirtualStudio() {
   const [rendered, setRendered] = useState<Rendered | null>(null),
     [renderKey, setRenderKey] = useState(""),
     [mode, setMode] = useState<StudioMode>("photograph"),
+    [style, setStyle] = useState<PhotographStyle>("espresso-leather"),
+    [turns, setTurns] = useState<QuarterTurns>(0),
     [photographResult, setPhotographResult] = useState<Rendered | null>(null),
     [listingPhoto, setListingPhoto] = useState<{ itemId: string; url: string } | null>(null),
     [photoProof, setPhotoProof] = useState<string | undefined>(),
+    [previewApproval, setPreviewApproval] = useState(""),
+    [espressoApproved, setEspressoApproved] = useState(false),
+    [operatorProofHash, setOperatorProofHash] = useState(""),
     [savedPreview, setSavedPreview] = useState(""),
     [savedNotice, setSavedNotice] = useState(""),
     [busy, setBusy] = useState(""),
@@ -121,7 +150,7 @@ export default function VirtualStudio() {
     [reviewed, setReviewed] = useState(false),
     [editing, setEditing] = useState(false),
     [compare, setCompare] = useState(false),
-    [exportReady, setExportReady] = useState<Rendered | null>(null),
+    [exportReady, setExportReady] = useState<Exported | null>(null),
     [aiConfigured, setAIConfigured] = useState<boolean | null>(null);
   const sourceUrl = source
       ? "url" in source
@@ -132,43 +161,96 @@ export default function VirtualStudio() {
     photos = watchPhotoUrls(item?.imageUrls),
     savedOak = item?.oakPhotoReview?.find(photo => photo.url === listingPhoto?.url)?.oak,
     pendingPhoto = photos.findIndex(url => !item?.oakPhotoReview?.some(photo => photo.url === url));
-  const activeResult = mode === "photograph" ? photographResult : rendered,
+  const espresso = mode === "photograph" && style === "espresso-leather",
+    styleName = style === "espresso-leather" ? "Espresso leather" : "Oak Study",
+    activeResult = mode === "photograph" ? photographResult : rendered,
     current =
       mode === "photograph"
         ? !!photographResult &&
           photographResult.manifest.sourceSha256 ===
             prepared?.analysis.sourceSha256 &&
-          photographResult.manifest.maskSha256 === prepared?.analysis.maskSha256
+          photographResult.manifest.maskSha256 === prepared?.analysis.maskSha256 &&
+          matchesPhotographSettings(photographResult.manifest, style, turns)
         : !!rendered && renderKey === JSON.stringify(recipe),
     exportName =
       mode === "photograph"
-        ? "MVW-Oak-Study-photograph"
+        ? espresso ? "MVW-Espresso-Leather" : "MVW-Oak-Study-photograph"
         : "MVW-" + recipe.preset,
     preset = studioPresets.find((p) => p.id === recipe.preset)!;
   useEffect(() => {
+    const url = exportReady?.webUrl;
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [exportReady]);
+  const queryItem = params.get("item"), queryPhoto = params.get("photo"), queryProof = params.get("espressoProof") === "1";
+  useEffect(() => {
+    let cancelled = false;
+    if (queryItem) {
+      choose(null);
+      setItemId(queryItem);
+    }
     studioRequest("GET")
-      .then((config) => setAIConfigured(config.aiConfigured))
+      .then((config) => { if (!cancelled) setAIConfigured(config.aiConfigured); })
       .catch(() => {});
+    if (queryProof && queryItem) setBusy("Opening private espresso proof…");
     fetchAllItems()
-      .then((inventory: AppStateItem[]) => {
+      .then(async (inventory: AppStateItem[]) => {
+        if (cancelled) return;
         setItems(inventory);
-        const selected = inventory.find(entry => entry.id === params.get("item"));
-        const index = Number(params.get("photo")) - 1;
+        const selected = inventory.find(entry => entry.id === queryItem);
+        if (queryProof && queryItem) {
+          if (!selected) throw new Error("INVALID_STUDIO_LISTING");
+          const staged = await studioRequest("POST", { action: "open-espresso-proof", itemId: queryItem });
+          if (cancelled) return;
+          const sourceIndex = watchPhotoUrls(selected.imageUrls).indexOf(staged.url);
+          if (staged.itemId !== queryItem || sourceIndex < 0 || !staged.proof) throw new Error("SOURCE_CHANGED");
+          const restored = await studioRender({ action: "resume-photo", proof: staged.proof });
+          if (cancelled) return;
+          const manifest = { ...staged.manifest, ...restored.manifest };
+          if (manifest.sourceSha256 !== staged.prepared?.analysis?.sourceSha256 ||
+              manifest.maskSha256 !== staged.prepared?.analysis?.maskSha256 ||
+              restored.manifest.outputSha256 !== staged.manifest.outputSha256 ||
+              restored.manifest.itemId !== queryItem || restored.manifest.url !== staged.url ||
+              ![0, 1, 2, 3].includes(manifest.quarterTurns) ||
+              !matchesPhotographSettings(manifest, "espresso-leather", manifest.quarterTurns)) {
+            throw new Error("AI_SCENE_INVALID");
+          }
+          setItemId(queryItem);
+          chooseInventoryPhoto(selected, staged.url, sourceIndex);
+          setMode("photograph");
+          setStyle("espresso-leather");
+          setTurns(manifest.quarterTurns);
+          setPrepared(staged.prepared);
+          setRecipe(parseRecipe(staged.prepared.recipe));
+          setPhotographResult({ imageDataUrl: restored.imageDataUrl, manifest });
+          setPhotoProof(staged.proof);
+          setOperatorProofHash(manifest.outputSha256);
+          setCompare(true);
+          return;
+        }
+        const index = Number(queryPhoto) - 1;
         const url = watchPhotoUrls(selected?.imageUrls)[index];
-        if (selected && url) chooseInventoryPhoto(selected, url, index);
+        if (selected && url) {
+          setItemId(selected.id);
+          chooseInventoryPhoto(selected, url, index);
+        }
       })
-      .catch(() =>
-        setError(
-          "Inventory could not be loaded. You can still upload a photograph.",
-        ),
-      );
-  }, []);
+      .catch(e => {
+        if (!cancelled) setError(queryProof ? errors[e.message] || errors.ESPRESSO_PROOF_UNAVAILABLE :
+          "Inventory could not be loaded. You can still upload a photograph.");
+      })
+      .finally(() => { if (!cancelled && queryProof && queryItem) setBusy(""); });
+    return () => { cancelled = true; };
+  }, [queryItem, queryPhoto, queryProof]);
   function choose(next: StudioSource | null, name = "", linked: typeof listingPhoto = null) {
     setExportReady(null);
     setSource(next);
     setSourceName(name);
     setListingPhoto(linked);
     setPhotoProof(undefined);
+    setPreviewApproval("");
+    setEspressoApproved(false);
+    setOperatorProofHash("");
+    setTurns(0);
     setSavedPreview("");
     setSavedNotice("");
     setPrepared(null);
@@ -189,8 +271,31 @@ export default function VirtualStudio() {
     setMode(next);
     setExportReady(null);
     setReviewed(false);
+    setCompare(next === "photograph" && style === "espresso-leather" && !!photographResult);
+    setError("");
+  }
+  function discardPhotograph() {
+    setPhotographResult(null);
+    setPhotoProof(undefined);
+    setPreviewApproval("");
+    setEspressoApproved(false);
+    setOperatorProofHash("");
+    setExportReady(null);
+    setSavedNotice("");
+    setReviewed(false);
     setCompare(false);
     setError("");
+  }
+  async function rejectPhotograph() {
+    if (!photographResult || busy) return;
+    if (listingPhoto && operatorProofHash === photographResult.manifest.outputSha256) {
+      const response = await run<{ ok: boolean }>("Rejecting the private proof…", () => studioRequest("POST", {
+        action: "reject-espresso-proof", itemId: listingPhoto.itemId, outputSha256: operatorProofHash,
+      }));
+      if (!response?.ok) return;
+    }
+    discardPhotograph();
+    setSavedNotice("Proof rejected. The original and its mask are ready for another attempt.");
   }
   function change(key: keyof StudioRecipe, value: any) {
     setExportReady(null);
@@ -216,12 +321,11 @@ export default function VirtualStudio() {
     setExportReady(null);
     setEditing(false);
     setReviewed(false);
-    const p = await run<StudioPrepared>("Preparing with OpenAI…", () =>
+    const p = await run<StudioPrepared>(maskDataUrl ? "Preparing the watch mask…" : "Preparing with OpenAI…", () =>
       studioRequest("POST", { action: "prepare", source, maskDataUrl }),
     );
     if (p) {
-      setPhotographResult(null);
-      setPhotoProof(undefined);
+      discardPhotograph();
       setPrepared(p);
       setRecipe(p.recipe);
       setRendered(null);
@@ -243,6 +347,8 @@ export default function VirtualStudio() {
       ) throw new Error("INVALID_STUDIO_SESSION");
       const sessionRecipe = parseRecipe(v.recipe);
       const scene = v.photographResult;
+      const sessionStyle: PhotographStyle = v.style === "espresso-leather" ? "espresso-leather" : "oak-study";
+      const sessionTurns: QuarterTurns = [0, 1, 2, 3].includes(v.quarterTurns) ? v.quarterTurns : 0;
       const validScene = scene &&
         typeof scene.imageDataUrl === "string" &&
         /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(scene.imageDataUrl) &&
@@ -250,7 +356,8 @@ export default function VirtualStudio() {
         scene.manifest.sourceSha256 === v.prepared.analysis.sourceSha256 &&
         scene.manifest.maskSha256 === v.prepared.analysis.maskSha256 &&
         Number.isFinite(scene.manifest.width) && scene.manifest.width > 0 &&
-        Number.isFinite(scene.manifest.height) && scene.manifest.height > 0;
+        Number.isFinite(scene.manifest.height) && scene.manifest.height > 0 &&
+        matchesPhotographSettings(scene.manifest, sessionStyle, sessionTurns);
       let linked: typeof listingPhoto = null;
       let result: Rendered | null = validScene ? scene : null;
       let resumeError = "";
@@ -259,6 +366,7 @@ export default function VirtualStudio() {
           const restored = await studioRender({ action: "resume-photo", proof: v.galleryReview.proof });
           const { itemId, url, sourceSha256, outputSha256 } = restored.manifest;
           if (typeof itemId !== "string" || typeof url !== "string" ||
+              (restored.manifest.stylePreset ?? "oak-study") !== sessionStyle ||
               sourceSha256 !== result.manifest.sourceSha256 || outputSha256 !== result.manifest.outputSha256) {
             throw new Error("INVALID_STUDIO_SESSION");
           }
@@ -274,7 +382,10 @@ export default function VirtualStudio() {
       choose(v.source, String(v.sourceName || "Saved session"), linked);
       setPrepared(v.prepared);
       setRecipe(sessionRecipe);
+      setStyle(sessionStyle);
+      setTurns(sessionTurns);
       setPhotographResult(result);
+      setCompare(!!result && sessionStyle === "espresso-leather");
       if (linked) setPhotoProof(v.galleryReview.proof);
       if (resumeError) setError(resumeError);
       setMode(v.mode === "manual" || v.mode === undefined ? "manual" : "photograph");
@@ -284,10 +395,11 @@ export default function VirtualStudio() {
     if (!source || !prepared || busy) return;
     setExportReady(null);
     setReviewed(false);
-    setSavedNotice("");
-    const result = await run<Rendered & { proof?: string }>("Photographing in the study…", () =>
+    const result = await run<Rendered & { proof?: string }>("Creating the studio photograph…", () =>
       studioRender({
         action: "photograph",
+        stylePreset: style,
+        ...(espresso ? { quarterTurns: turns } : {}),
         source,
         sourceSha256: prepared.analysis.sourceSha256,
         maskDataUrl: prepared.maskDataUrl,
@@ -298,22 +410,33 @@ export default function VirtualStudio() {
       if (
         result.manifest.renderMode !== "source-matched-scene" ||
         result.manifest.sourceSha256 !== prepared.analysis.sourceSha256 ||
-        result.manifest.maskSha256 !== prepared.analysis.maskSha256
+        result.manifest.maskSha256 !== prepared.analysis.maskSha256 ||
+        !matchesPhotographSettings(result.manifest, style, turns)
       ) {
         setError(errors.AI_SCENE_INVALID);
         return;
       }
       setPhotographResult({ imageDataUrl: result.imageDataUrl, manifest: result.manifest });
+      setPreviewApproval("");
+      setEspressoApproved(false);
+      setOperatorProofHash("");
+      setSavedNotice("");
       setPhotoProof(result.proof);
-      setCompare(false);
+      setCompare(espresso);
     }
   }
   async function saveListingPhoto() {
     if (!listingPhoto || !photoProof || !reviewed || !current || mode !== "photograph") return;
-    const saved = await run<{ ok: boolean }>("Saving reviewed gallery photo…", () =>
+    const saved = await run<{ ok: boolean; previewApproval?: string }>("Saving reviewed gallery photo…", () =>
       studioRequest("POST", { action: "approve-photo", reviewed: true, proof: photoProof }),
     );
     if (saved?.ok && photographResult && prepared) {
+      if (espresso) {
+        setPreviewApproval(saved.previewApproval ?? "");
+        setEspressoApproved(true);
+        setSavedNotice("Approved. The 800 × 1000 WebP is saved privately.");
+        return;
+      }
       const { itemId, url } = listingPhoto;
       const photo = { url, tone: "original" as const, oak: {
         itemId, outputSha256: photographResult.manifest.outputSha256 as string,
@@ -325,6 +448,16 @@ export default function VirtualStudio() {
       setPhotoProof(undefined);
       setSavedPreview("");
       setSavedNotice("Photo approved and saved to the listing draft.");
+    }
+  }
+  async function publishPreviewCover() {
+    if (!previewApproval || !reviewed || !espresso || !current || !listingPhoto || busy) return;
+    const result = await run<{ ok: boolean }>("Updating the preview shop…", () =>
+      studioRequest("POST", { action: "release-espresso-cover", previewApproval, confirmed: true }),
+    );
+    if (result?.ok) {
+      setPreviewApproval("");
+      setSavedNotice("The preview shop now shows this cover.");
     }
   }
   async function render(p = prepared, r = recipe) {
@@ -349,9 +482,12 @@ export default function VirtualStudio() {
     if (!current || !reviewed || !prepared || !source) return;
     if (mode === "photograph") {
       if (!photographResult) return;
+      const webUrl = espresso ? await run("Preparing the website WebP…", () => webPortrait(photographResult.imageDataUrl)) : undefined;
+      if (espresso && !webUrl) return;
       // Export the exact reviewed response. Never repeat a paid scene request.
       setExportReady({
         imageDataUrl: photographResult.imageDataUrl,
+        webUrl,
         manifest: {
           ...photographResult.manifest,
           analysis: prepared.analysis,
@@ -420,15 +556,15 @@ export default function VirtualStudio() {
           <span className="studio-kicker">
             Modern Vintage Watches / Photography
           </span>
-          <h1>The Oak Study</h1>
-          <p>The oak study, composed around your original watch photograph.</p>
+          <h1>Photography studio</h1>
+          <p>Create and review a catalogue photograph from the watch’s original image.</p>
         </div>
         <div className="studio-status">
           <Link to={itemId ? `/admin/portraits?item=${encodeURIComponent(itemId)}` : '/admin/portraits'}
             className="underline underline-offset-4">Review cream lighting proofs</Link>
         </div>
       </header>
-      <div className="studio-layout">
+      <div className={`studio-layout${mode === "photograph" ? " studio-photograph-layout" : ""}`}>
         <aside className="studio-panel studio-source">
           <div className="studio-section-heading">
             <span>01</span>
@@ -485,7 +621,11 @@ export default function VirtualStudio() {
                   setError(errors.IMAGE_TOO_LARGE);
                   return;
                 }
-                choose({ dataUrl: await readFile(f) }, f.name);
+                const data = await run("Opening photograph…", () => readFile(f));
+                if (data) {
+                  setItemId("");
+                  choose({ dataUrl: data }, f.name);
+                }
                 e.target.value = "";
               }}
             />
@@ -523,7 +663,7 @@ export default function VirtualStudio() {
                 disabled={!!busy}
                 onClick={() => prepare()}
               >
-                Prepare with OpenAI
+                Prepare photograph
               </button>
               <div className="studio-toolbar">
                 <button disabled={!!busy} onClick={() => setEditing(true)}>
@@ -596,33 +736,58 @@ export default function VirtualStudio() {
               Manual plates
             </button>
           </div>
+          {mode === "photograph" && <div className="studio-photo-settings">
+            <label className="studio-label">
+              Photographic style
+              <select value={style} disabled={!!busy} onChange={e => {
+                discardPhotograph();
+                setStyle(e.target.value as PhotographStyle);
+              }}>
+                <option value="espresso-leather">Espresso leather</option>
+                <option value="oak-study">Oak Study</option>
+              </select>
+            </label>
+            {espresso && <label className="studio-label">
+              Position of 12 o’clock in the original
+              <select value={turns} disabled={!!busy} onChange={e => {
+                discardPhotograph();
+                setTurns(Number(e.target.value) as QuarterTurns);
+              }}>
+                <option value={0}>Top · already upright</option>
+                <option value={3}>Right</option>
+                <option value={2}>Bottom</option>
+                <option value={1}>Left</option>
+              </select>
+            </label>}
+          </div>}
           <div className="studio-stage-toolbar">
             <div>
               <span className="studio-kicker">02 / Compose</span>
               <h2>
                 {mode === "photograph"
-                  ? "A scene for this photograph"
+                  ? styleName
                   : preset.name}
               </h2>
             </div>
             <button
-              disabled={!source}
+              disabled={!source || (espresso && !photographResult)}
               aria-pressed={compare}
               onClick={() => setCompare(!compare)}
             >
-              {compare ? "Show studio" : "Compare source"}
+              {espresso ? compare ? "Enlarge proof" : "Compare side by side" : compare ? "Show studio" : "Compare source"}
             </button>
           </div>
           <div
             className={
-              "studio-stage " +
-              (compare || (mode === "photograph" && !photographResult)
+              "studio-stage " + (espresso ? "studio-catalogue " : "") +
+              (espresso && compare && photographResult ? "studio-side-by-side" :
+              compare || (mode === "photograph" && !photographResult)
                 ? "studio-compare"
                 : "")
             }
             style={{
               aspectRatio:
-                mode === "photograph"
+                espresso && compare && photographResult ? undefined : mode === "photograph"
                   ? photographResult
                     ? `${photographResult.manifest.width}/${photographResult.manifest.height}`
                     : prepared
@@ -635,9 +800,16 @@ export default function VirtualStudio() {
                       : "1",
             }}
           >
-            {compare && source ? (
+            {espresso && compare && source && photographResult ? (
+              <div className="studio-comparison">
+                <figure><figcaption>Original photograph</figcaption>
+                  <img src={sourceUrl} alt="Original watch photograph for condition comparison" /></figure>
+                <figure><figcaption>Espresso leather proof</figcaption>
+                  <img src={photographResult.imageDataUrl} alt="Espresso leather proof for condition comparison" /></figure>
+              </div>
+            ) : compare && source ? (
               <img src={sourceUrl} alt="Original source for comparison" />
-            ) : (
+            ) : espresso && !source ? <div className="studio-espresso-backdrop" /> : (
               <img
                 src={
                   activeResult?.imageDataUrl ||
@@ -648,7 +820,7 @@ export default function VirtualStudio() {
                 alt={
                   activeResult
                     ? mode === "photograph"
-                      ? "Generated oak study scene with the original watch photograph"
+                      ? styleName + " scene with the original watch photograph"
                       : "Manual watch composite in oak study"
                     : mode === "photograph" && source
                       ? "Original watch photograph awaiting a studio scene"
@@ -658,7 +830,6 @@ export default function VirtualStudio() {
             )}{" "}
             {!source && !compare && (
               <div className="studio-empty">
-                <span>YOUR WATCH. THIS SETTING.</span>
                 <p>Choose a photograph to begin.</p>
               </div>
             )}
@@ -695,18 +866,17 @@ export default function VirtualStudio() {
             >
               {mode === "photograph"
                 ? photographResult
-                  ? "Create another scene"
-                  : "Photograph in the study"
+                  ? "Regenerate proof"
+                  : "Generate studio proof"
                 : "Render manual preview"}
             </button>
           </div>
           {mode === "photograph" && (
             <p className="studio-small studio-scene-note">
-              {prepared
-                ? "The scene follows the watch's original pose, framing and lighting. "
-                : "Choose a photograph and prepare its watch mask first. "}
-              One AI scene request. Review before export. Downloading a reviewed
-              result does not make another AI request.
+              {espresso
+                ? "The studio attaches the permanent espresso reference and frames the protected watch upright in a 4:5 portrait. "
+                : "The scene follows the original pose and lighting. "}
+              {prepared ? "Generating or regenerating uses one OpenAI image edit." : "Choose a photograph and prepare its mask first."}
             </p>
           )}
           {error && (
@@ -744,16 +914,15 @@ export default function VirtualStudio() {
           )}
           <div className="studio-export">
             <span className="studio-kicker">03 / Review & export</span>
-            <h2>Ready for a closer look.</h2>
+            <h2>Review the photograph</h2>
             <label>
               <input
                 type="checkbox"
                 checked={reviewed}
                 disabled={!current || !!busy}
-                onChange={(e) => setReviewed(e.target.checked)}
+                onChange={(e) => { setReviewed(e.target.checked); if (!e.target.checked) setExportReady(null); }}
               />
-              I checked the dial, hands, condition, mask edges, contact and
-              lighting against the original.
+              I checked the dial text, hands, date, wear, mask edges and contact shadow against the original.
             </label>
             <div className="studio-toolbar">
               <button
@@ -762,27 +931,32 @@ export default function VirtualStudio() {
                 onClick={exportImage}
               >
                 {mode === "photograph"
-                  ? "Prepare reviewed download"
+                  ? espresso ? "Approve for download" : "Prepare reviewed download"
                   : "Export PNG + recipe"}
               </button>
               {listingPhoto && mode === "photograph" && <button
-                disabled={!photoProof || !reviewed || !current || !!busy}
-                onClick={saveListingPhoto}>Approve and save to listing</button>}
+                disabled={!photoProof || (espresso && espressoApproved) || !reviewed || !current || !!busy}
+                onClick={saveListingPhoto}>{espresso ? "Approve WebP for listing" : "Approve and save to listing"}</button>}
+              {previewApproval && espresso && listingPhoto && <button className="studio-primary"
+                disabled={!reviewed || !current || !!busy} onClick={publishPreviewCover}>Use as preview cover</button>}
+              {espresso && photographResult && !espressoApproved && <button disabled={!!busy}
+                onClick={rejectPhotograph}>Reject proof</button>}
               {savedNotice && <p className="studio-small" role="status">{savedNotice}</p>}
-              {savedNotice && item && pendingPhoto >= 0 && <button disabled={!!busy}
+              {savedNotice && !espresso && item && pendingPhoto >= 0 && <button disabled={!!busy}
                 onClick={() => chooseInventoryPhoto(item, photos[pendingPhoto], pendingPhoto)}>
                 Open next pending photo
               </button>}
               {exportReady && current && reviewed && (
                 <span className="studio-downloads" role="status">
-                  Export ready:{" "}
                   <a
                     href={exportReady.imageDataUrl}
                     download={exportName + ".png"}
                   >
-                    Download PNG
+                    {espresso ? `Download master PNG (${exportReady.manifest.width} × ${exportReady.manifest.height})` : "Download PNG"}
                   </a>{" "}
-                  ·{" "}
+                  {exportReady.webUrl && <><span aria-hidden="true"> · </span><a href={exportReady.webUrl}
+                    download={exportName + "-800x1000.webp"}>Download website WebP (800 × 1000)</a></>}
+                  {" · "}
                   <a
                     href={
                       "data:application/json;charset=utf-8," +
@@ -814,6 +988,8 @@ export default function VirtualStudio() {
                       prepared,
                       recipe,
                       mode,
+                      style,
+                      quarterTurns: turns,
                       photographResult,
                       ...(photoProof && listingPhoto ? { galleryReview: { proof: photoProof } } : {}),
                     },
@@ -839,27 +1015,17 @@ export default function VirtualStudio() {
               </label>
             </div>
             <p className="studio-small">
-              Downloads are for review. Publishing to a listing is a separate
-              step.
+              {espresso && listingPhoto ? "Approval saves a private WebP. Eligible preview listings can then use it as their cover." :
+                espresso ? "Uploaded photographs are available for download. Select an inventory photograph to save a cover to its listing." :
+                "Publishing to a listing is a separate step."}
             </p>
           </div>
         </section>
-        <aside className="studio-panel studio-controls">
+        {mode === "manual" && <aside className="studio-panel studio-controls">
           <div className="studio-section-heading">
             <span>↗</span>
             <h2>Manual plate controls</h2>
           </div>
-          {mode === "photograph" && (
-            <div className="studio-scene-note">
-              <p className="studio-small">
-                Generated scenes use the source photograph's pose and lighting.
-                These controls apply to manual plate previews.
-              </p>
-              <button disabled={!!busy} onClick={() => switchMode("manual")}>
-                Open manual controls
-              </button>
-            </div>
-          )}
           <fieldset
             hidden={mode !== "manual"}
             disabled={!!busy || mode !== "manual"}
@@ -945,7 +1111,7 @@ export default function VirtualStudio() {
               Reset controls
             </button>
           </fieldset>
-        </aside>
+        </aside>}
       </div>
       {editing && source && (
         <StudioMaskEditor

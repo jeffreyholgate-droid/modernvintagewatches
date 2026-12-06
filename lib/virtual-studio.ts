@@ -50,6 +50,19 @@ export const studioPresets = [
   },
 ] as const;
 export type StudioPreset = (typeof studioPresets)[number]["id"];
+export type PhotographStyle = "espresso-leather" | "oak-study";
+export type QuarterTurns = 0 | 1 | 2 | 3;
+
+export function matchesPhotographSettings(
+  manifest: { stylePreset?: string; quarterTurns?: number; width?: number; height?: number },
+  style: PhotographStyle,
+  turns: QuarterTurns,
+) {
+  if ((manifest.stylePreset ?? "oak-study") !== style) return false;
+  if (style === "oak-study") return true;
+  return manifest.quarterTurns === turns && [1600, 1280, 1024].includes(manifest.width ?? 0) &&
+    manifest.height === manifest.width! * 5 / 4;
+}
 export type StudioSource = { url: string } | { dataUrl: string };
 export type StudioRecipe = {
   version: 1;

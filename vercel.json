@@ -29,7 +29,7 @@
   "functions": {
     "api/studio.ts": {
       "maxDuration": 180,
-      "includeFiles": "public/studio/**"
+      "includeFiles": "{public/studio/**,server/studio-assets/espresso-reference.webp}"
     }
   },
   "git": {
