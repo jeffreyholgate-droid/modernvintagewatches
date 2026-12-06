@@ -33,7 +33,7 @@ test('cream proofs follow opposing source gradients, keep real contact and prese
       await sharp(rgb, { raw: { width, height, channels: 3 } }).png().toFile(source);
       const report = await render({ source, mask, hero });
       assert.equal(report.changedCore, 0);
-      assert.equal(report.gradientContrast, 1.2);
+      assert.equal(report.gradientContrast, 1.44);
       assert.equal(report.protectedInCrop, 30 * 80);
       const output = await sharp(hero).removeAlpha().raw().toBuffer();
       const red = (x: number, y: number) => output[3 * (y * width + x)];
@@ -47,7 +47,7 @@ test('cream proofs follow opposing source gradients, keep real contact and prese
         const stops = (a: number, b: number) => Math.log2(toLinear(b) / toLinear(a));
         const sampled = xs.map(x => rgb[3 * (40 * width + x)]);
         const creamStops = stops(red(xs[0], 40), red(xs[1], 40));
-        assert.ok(Math.abs(creamStops - 1.2 * stops(sampled[0], sampled[1])) < .045);
+        assert.ok(Math.abs(creamStops - 1.44 * stops(sampled[0], sampled[1])) < .045);
       } else {
         assert.equal(report.lighting.status, 'flat');
         assert.equal(red(5, 5), red(145, 185));

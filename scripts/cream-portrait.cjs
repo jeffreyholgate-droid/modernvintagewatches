@@ -15,7 +15,7 @@ const luminance = (r,g,b) => .2126*r+.7152*g+.0722*b;
 const cream = [237,232,222].map(c=>linear[c]);
 const headroom = .99/cream[0]-1;
 const paperGain = g => g<=1 ? Math.max(0,g) : 1-headroom*Math.expm1(-(g-1)/headroom);
-const gradientContrast=1.20;
+const gradientContrast=1.44;
 // Stretch only the broad cream field in exposure stops about its existing
 // midpoint. The original contact shadow is measured before this adjustment.
 const contrastOf = field => paperGain(field)**(gradientContrast-1);
