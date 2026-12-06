@@ -11,6 +11,7 @@ export interface AppStateItem extends EbayItem {
   score: number;
   photoReview?: WatchPhoto[] | null;
   oakPhotoReview?: WatchPhoto[];
+  creamCover?: { sourceUrl: string; imageUrl: string };
 }
 
 export interface Settings {

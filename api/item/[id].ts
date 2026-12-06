@@ -4,6 +4,7 @@ import { verifyAdminToken } from '../_lib/auth.js';
 import { Category, PublishState } from '../../types.js';
 import { pricedItem } from '../_lib/pricing.js';
 import { parsePhotoReview, reviewedOakGallery, watchPhotoUrls } from '../../lib/watch-photos.js';
+import { creamShopPreview, previewShopItems } from '../_lib/studio/preview-collection.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET' && req.method !== 'PATCH') return methodNotAllowed(res, ['GET', 'PATCH']);
@@ -90,6 +91,13 @@ export default async function handler(req: any, res: any) {
       return item.category !== Category.WATCH || item.publishStatus !== PublishState.PUBLISHED || item.status !== 'ACTIVE'
         ? json(res, 404, { error: 'NOT_FOUND' }) : json(res, 401, { error: 'UNAUTHORIZED' });
     }
+  }
+  if (!isAdmin && creamShopPreview()) {
+    try {
+      const [preview] = await previewShopItems([item]);
+      return preview ? json(res, 200, { item: pricedItem(preview, await getSettings(), false) })
+        : json(res, 404, { error: 'NOT_FOUND' });
+    } catch { return json(res, 503, { error: 'INVENTORY_UNAVAILABLE' }); }
   }
   // Reserved/sold inventory is available to admins only, even if still published.
   if (!isAdmin && (item.category !== Category.WATCH || item.publishStatus !== PublishState.PUBLISHED || item.status !== 'ACTIVE')) {

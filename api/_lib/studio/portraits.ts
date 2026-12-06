@@ -8,7 +8,7 @@ import { digest } from './images.js';
 const bucketName = 'mvw-matte-portraits';
 type Selection = Pick<MattePortrait, 'itemId' | 'sourceUrl' | 'sourcePhotoIndex' | 'outputSha256' | 'qualityNote'>;
 
-async function portraitStorage() {
+export async function portraitStorage() {
   const storage = getSupabase()?.storage;
   if (!storage) throw new Error('Portrait storage unavailable');
   const { data, error } = await storage.getBucket(bucketName);

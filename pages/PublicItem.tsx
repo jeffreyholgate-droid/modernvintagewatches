@@ -4,7 +4,8 @@ import { fetchItem } from '../lib/api';
 import { useCart } from '../lib/cart';
 import { checkoutErrorMessage, checkoutNeedsPriceRefresh, requestCheckout } from '../lib/checkout';
 import { formatPence, publicPrice, quotedCartLine } from '../lib/cart-pricing';
-import { displayWatchPhotos, oakSourceUrl } from '../lib/watch-photos';
+import { storefrontPhotos, oakSourceUrl, type DisplayPhoto } from '../lib/watch-photos';
+import { PublishState } from '../types';
 import { WatchPhoto } from './WatchPhoto';
 
 const PublicItem: React.FC = () => {
@@ -47,7 +48,8 @@ const PublicItem: React.FC = () => {
   }, [id, attempt]);
 
   const title = useMemo(() => item?.titleBoutique || item?.titleRaw || 'Item', [item]);
-  const photos = useMemo(() => displayWatchPhotos(item?.imageUrls, item?.photoReview), [item]);
+  const photos = useMemo(() => storefrontPhotos(item), [item]);
+  const draftPreview = !!item?.creamCover && item.publishStatus === PublishState.DRAFT;
   const pricing = publicPrice(item);
 
   const addToBag = () => {
@@ -128,6 +130,7 @@ const PublicItem: React.FC = () => {
             {pricing ? <p className="mt-2 text-sm text-muted">UK delivery included</p>
               : <p className="mt-2 text-sm text-muted">We’re confirming the current price. Please try again shortly.</p>}
 
+            {draftPreview ? <p className="mt-6 text-sm text-muted">Preview listing · Available to view only</p> :
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 onClick={addToBag}
@@ -143,7 +146,7 @@ const PublicItem: React.FC = () => {
               >
                 {busy ? 'Starting checkout…' : 'Buy now'}
               </button>
-            </div>
+            </div>}
 
             {checkoutError ? <p role="alert" className="mt-4 text-sm text-red-700">{checkoutError}</p> : null}
 
@@ -169,14 +172,14 @@ const PublicItem: React.FC = () => {
 
 export default PublicItem;
 
-function WatchGallery({ photos, title }: { photos: ReturnType<typeof displayWatchPhotos>; title: string }) {
+function WatchGallery({ photos, title }: { photos: DisplayPhoto[]; title: string }) {
   const [index, setIndex] = useState(0);
   const [original, setOriginal] = useState(false);
   const activeIndex = Math.min(index, Math.max(0, photos.length - 1));
   const selected = photos[activeIndex];
-  const originalUrl = selected?.oak ? oakSourceUrl(selected.url) : selected?.url;
+  const originalUrl = selected?.oak || selected?.creamUrl ? oakSourceUrl(selected.url) : selected?.url;
   return <>
-    <WatchPhoto photo={original && originalUrl ? { url: originalUrl, tone: 'original' } : selected}
+    <WatchPhoto photo={original && originalUrl ? { url: originalUrl, tone: 'original', creamUrl: selected?.creamUrl } : selected}
       alt={photos.length > 1 ? `${title} · photo ${activeIndex + 1}` : title} eager originalView={original} />
     {photos.length > 1 && <div className="mt-3 flex flex-wrap gap-2" aria-label="Watch photos">
       {photos.map((photo, i) => <button key={photo.url} type="button" onClick={() => setIndex(i)}
@@ -186,8 +189,9 @@ function WatchGallery({ photos, title }: { photos: ReturnType<typeof displayWatc
       </button>)}
     </div>}
     <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
-      <p>{selected?.oak ? 'Oak Study setting with the original watch photograph.' : 'Photos supplied by the source seller.'}</p>
-      {selected && (selected.oak || selected.mask || selected.tone !== 'original') &&
+      <p>{selected?.creamUrl ? 'Cream studio portrait from the seller’s photograph.' :
+        selected?.oak ? 'Oak Study setting with the original watch photograph.' : 'Photos supplied by the source seller.'}</p>
+      {selected && (selected.creamUrl || selected.oak || selected.mask || selected.tone !== 'original') &&
         <button type="button" onClick={() => setOriginal(value => !value)} className="underline">
           {original ? 'Show studio version' : 'Show original photo'}
         </button>}

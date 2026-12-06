@@ -4,7 +4,7 @@ import type { AppStateItem } from '../lib/store';
 import { fetchPublicItems } from '../lib/api';
 import { Category, PublishState } from '../types';
 import { formatPence, publicPrice } from '../lib/cart-pricing';
-import { displayWatchPhotos } from '../lib/watch-photos';
+import { storefrontPhotos } from '../lib/watch-photos';
 import { WatchPhoto } from './WatchPhoto';
 
 type SortMode = 'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC';
@@ -22,7 +22,8 @@ const PublicStore: React.FC = () => {
     setLoading(true);
     setLoadError(false);
     fetchPublicItems()
-      .then(value => { if (alive) setItems(value.filter(item => item.category === Category.WATCH && item.publishStatus === PublishState.PUBLISHED)); })
+      .then(value => { if (alive) setItems(value.filter(item => item.category === Category.WATCH &&
+        (item.publishStatus === PublishState.PUBLISHED || item.creamCover))); })
       .catch(() => { if (alive) setLoadError(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -112,7 +113,7 @@ const PublicStore: React.FC = () => {
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12">
             {filtered.map((item) => (
               <Link key={item.id} to={`/item/${item.id}`} className="group">
-                <WatchPhoto photo={displayWatchPhotos(item.imageUrls, item.photoReview)[0]} alt={item.titleBoutique || item.titleRaw} />
+                <WatchPhoto photo={storefrontPhotos(item)[0]} alt={item.titleBoutique || item.titleRaw} />
                 <div className="mt-4">
                   <p className="text-[10px] uppercase tracking-[0.25em] text-muted">
                     {(item.titleBoutique || item.titleRaw || '').split(' ')[0] || 'Watch'}

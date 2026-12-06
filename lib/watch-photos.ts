@@ -119,3 +119,15 @@ export function displayWatchPhotos(urls: unknown, review: unknown): WatchPhoto[]
   const images = watchPhotoUrls(urls);
   return parsePhotoReview(review, images) ?? images.map(url => ({ url, tone: 'original' }));
 }
+
+export type DisplayPhoto = WatchPhoto & { creamUrl?: string };
+
+export function storefrontPhotos(item?: {
+  imageUrls: string[]; photoReview?: WatchPhoto[] | null; creamCover?: { sourceUrl: string; imageUrl: string };
+}): DisplayPhoto[] {
+  const cover = item?.creamCover;
+  if (cover && item?.imageUrls.includes(cover.sourceUrl)) {
+    return [{ url: cover.sourceUrl, creamUrl: cover.imageUrl, tone: 'original' }];
+  }
+  return displayWatchPhotos(item?.imageUrls, item?.photoReview);
+}

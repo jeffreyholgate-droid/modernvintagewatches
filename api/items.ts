@@ -2,6 +2,7 @@ import { json, methodNotAllowed } from './_lib/respond.js';
 import { listItems, getSettings, publicWatchGallery } from './_lib/db.js';
 import { verifyAdminToken } from './_lib/auth.js';
 import { pricedItem } from './_lib/pricing.js';
+import { creamShopPreview, previewShopItems } from './_lib/studio/preview-collection.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
@@ -20,10 +21,12 @@ export default async function handler(req: any, res: any) {
     }
   }
 
-  const publishedOnly = !isAdmin;
+  const preview = !isAdmin && creamShopPreview();
+  const publishedOnly = !isAdmin && !preview;
   try {
     const [items, settings] = await Promise.all([listItems({ publishedOnly }), getSettings()]);
-    return json(res, 200, { items: items.map(item => pricedItem(isAdmin ? item : publicWatchGallery(item), settings, isAdmin)) });
+    const visible = isAdmin ? items : preview ? await previewShopItems(items) : items.map(publicWatchGallery);
+    return json(res, 200, { items: visible.map(item => pricedItem(item, settings, isAdmin)) });
   } catch {
     return json(res, 503, { error: 'INVENTORY_UNAVAILABLE' });
   }

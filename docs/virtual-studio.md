@@ -16,6 +16,10 @@ The renderer measures the broad light and shade across the exposed surface in ea
 
 Near the outline, the renderer samples the original watch and surrounding surface to estimate how much of each contributes to a partially covered pixel. This preserves the softness of the photographed edge. At uncertain reflections it gives the reviewed mask more weight. Each proof has a JSON report recording the light estimate, gradient contrast, file hashes and a check that every fully protected watch pixel matches the source in the final PNG. Compare the outline, bracelet openings and contact shadow with the source at full size before selecting the cover. A box rim or a cushion can remain visible after the colour changes.
 
+## Cream covers on the preview shop
+
+On a Vercel preview with `MVW_CREAM_STOREFRONT=1`, the collection and product pages can show one cream cover per watch. The private portrait bucket holds the separate `v1/storefront.json` release. Each record identifies the inventory item, the exact seller photo URL and the approved PNG hash. Studio proofs enter the shop only when listed in that release. The storefront checks the source against current active inventory and issues temporary image URLs. A released draft can be viewed and compared with its original. Checkout still requires a published listing. Production uses the normal published gallery.
+
 ## Imported watch galleries
 
 New imports appear in **Admin → Inventory** with an Oak Study approval count. Open the listing's Oak Study link, select the source photograph and process it in **Studio photograph** mode. Compare against the original at full size and inspect wear, the mask boundary and the contact shadow. Tick the review box, then choose **Approve and save to listing**. Repeat for each original. Unsuitable photographs block publication until the source gallery is corrected. Preparing and photographing remain explicit actions, so imports make no OpenAI requests.

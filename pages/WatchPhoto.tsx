@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { maskPath, oakPhotoPath, studioPlacement, type WatchPhoto as Photo } from '../lib/watch-photos';
+import { maskPath, oakPhotoPath, studioPlacement, type DisplayPhoto as Photo } from '../lib/watch-photos';
 
 export function WatchPhoto({ photo, alt, eager = false, originalView = false, onReady }: {
   photo?: Photo;
@@ -13,9 +13,10 @@ export function WatchPhoto({ photo, alt, eager = false, originalView = false, on
   const mask = originalView ? undefined : photo?.mask;
   const studio = mask && studioPlacement(mask);
   const oak = !originalView && photo?.oak;
-  const url = oak ? oakPhotoPath(oak) : photo?.url;
+  const cream = !originalView && photo?.creamUrl;
+  const url = cream || (oak ? oakPhotoPath(oak) : photo?.url);
   const shadowId = `${clipId}-shadow`;
-  return <div className={`watch-photo-frame${studio ? ' watch-photo-studio' : ''}${oak ? ' watch-photo-oak' : ''}${originalView ? ' watch-photo-original' : ''}`}>
+  return <div className={`watch-photo-frame${studio ? ' watch-photo-studio' : ''}${oak ? ' watch-photo-oak' : ''}${photo?.creamUrl ? ' watch-photo-cream' : ''}${originalView ? ' watch-photo-original' : ''}`}>
     {photo && url && failedUrl !== url ?
       mask && studio ? <svg className="watch-photo-cutout" viewBox={studio.viewBox}
         role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={!alt}>
