@@ -1,5 +1,6 @@
 import { json, methodNotAllowed, readJson } from '../_lib/respond.js';
 import { requireAdmin } from '../_lib/auth.js';
+import { retailHandler } from '../_lib/retail.js';
 import { getItemById, getSettings, listItems, upsertItems, withdrawSourceItems, log } from '../_lib/db.js';
 import { Category, PublishState } from '../../types.js';
 import { EbayClient } from '../../server/ebay.js';
@@ -12,6 +13,10 @@ export default async function handler(req: any, res: any) {
 
   const ok = await requireAdmin(req, res);
   if (!ok) return;
+  if (req.query?.channel !== undefined) {
+    if (req.query.channel !== 'retail') return json(res, 400, { error: 'BAD_REQUEST' });
+    return retailHandler(req, res);
+  }
 
   // A single, read-only seller lookup while selecting photos. The browser
   // cannot choose an arbitrary eBay ID or trigger a refresh through this path.
@@ -40,6 +45,7 @@ export default async function handler(req: any, res: any) {
   let body: any;
   try { body = await readJson(req); }
   catch { return json(res, 400, { error: 'INVALID_JSON' }); }
+  if (body?.action !== undefined) return json(res, 400, { error: 'BAD_REQUEST' });
   try {
     const settings = await getSettings();
     const priceMin = Number(body?.overrides?.priceMin?.WATCH ?? settings.priceMin.WATCH);

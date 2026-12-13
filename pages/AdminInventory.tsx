@@ -130,15 +130,18 @@ const AdminInventory: React.FC = () => {
           <h1 className="text-2xl font-bold text-stone-900 uppercase tracking-tight">Curation Queue</h1>
           <p className="text-stone-600 text-sm">Check the original photographs before drafting a listing.</p>
         </div>
-        <label className="text-sm text-stone-700">Show
-          <select value={view} onChange={event => setParams({ view: event.target.value, photos: selectionFilter }, { replace: true })}
-            className="ml-2 border border-stone-300 bg-white p-2">
-            <option value="candidates">Active candidates</option>
-            <option value="active">All active watches</option>
-            <option value="published">Published watches</option>
-            <option value="all">All watches</option>
-          </select>
-        </label>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link to="/admin/retail" className="text-sm text-amber-900 underline underline-offset-4">New watch offers</Link>
+          <label className="text-sm text-stone-700">Show
+            <select value={view} onChange={event => setParams({ view: event.target.value, photos: selectionFilter }, { replace: true })}
+              className="ml-2 border border-stone-300 bg-white p-2">
+              <option value="candidates">Active candidates</option>
+              <option value="active">All active watches</option>
+              <option value="published">Published watches</option>
+              <option value="all">All watches</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       {items.some(item => item.photoSelection) && <div className="inventory-photo-filters" role="group" aria-label="Filter by source photo review">

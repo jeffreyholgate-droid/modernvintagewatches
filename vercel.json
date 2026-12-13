@@ -27,6 +27,9 @@
     }
   ],
   "functions": {
+    "api/jobs/ingest.ts": {
+      "maxDuration": 60
+    },
     "api/studio.ts": {
       "maxDuration": 180,
       "includeFiles": "{public/studio/**,server/studio-assets/**}"

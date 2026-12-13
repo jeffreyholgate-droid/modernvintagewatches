@@ -3,6 +3,7 @@ import React, { useSyncExternalStore } from 'react';
 import { Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminInventory from './pages/AdminInventory';
+import RetailOffers from './pages/RetailOffers';
 import VirtualStudio from './pages/VirtualStudio';
 import MattePortraits from './pages/MattePortraits';
 import CoverProofs from './pages/CoverProofs';
@@ -121,6 +122,7 @@ const App: React.FC = () => {
             <Route path="/admin/login" element={<AdminLoginRoute />} />
             <Route path="/admin" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
             <Route path="/admin/inventory" element={<RequireAdmin><AdminInventory /></RequireAdmin>} />
+            <Route path="/admin/retail" element={<RequireAdmin><RetailOffers /></RequireAdmin>} />
             <Route path="/admin/orders" element={<RequireAdmin><AdminOrders /></RequireAdmin>} />
             <Route path="/admin/studio" element={<RequireAdmin><VirtualStudio /></RequireAdmin>} />
             <Route path="/admin/proofs" element={<RequireAdmin><CoverProofs /></RequireAdmin>} />

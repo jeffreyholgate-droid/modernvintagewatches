@@ -1,4 +1,6 @@
 import { PublishState } from "../types";
+import type { RetailEntry, RetailQueue } from "../server/retailers/types";
+export type { RetailEntry, RetailQueue } from "../server/retailers/types";
 import type { PricingQuote } from "../api/_lib/pricing";
 import type {
   Operation,
@@ -235,6 +237,15 @@ export async function runIngest() {
     true,
   );
 }
+
+function retailRequest(body?: object) {
+  const init = body ? { method: 'POST', body: JSON.stringify(body) } : { method: 'GET' };
+  return request<RetailQueue>('/api/jobs/ingest?channel=retail', init, true);
+}
+export const fetchRetailOffers = () => retailRequest();
+export const scanRetailOffers = (source: string) => retailRequest({ action: 'scan', source });
+export const addRetailOffer = (offer: RetailEntry) => retailRequest({ action: 'add', offer });
+export const importRetailCSV = (csv: string) => retailRequest({ action: 'csv', csv });
 
 export async function runCurate(id: string) {
   const { item } = await request<{ ok: boolean; item: any }>(

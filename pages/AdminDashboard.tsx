@@ -57,20 +57,23 @@ const AdminDashboard: React.FC = () => {
   };
 
   return (
-    <div className="bg-[#0c0a09] p-10 space-y-10 min-h-screen text-stone-300">
-      <div className="flex justify-between items-center">
+    <div className="bg-[#0c0a09] p-4 md:p-10 space-y-10 min-h-screen text-stone-300">
+      <div className="flex flex-wrap gap-4 justify-between items-center">
         <div className="space-y-1">
           <h1 className="text-3xl font-serif italic text-white tracking-tighter">Command Center</h1>
           <p className="text-stone-500 text-[10px] font-bold uppercase tracking-[0.2em]">Inventory: <span className={inventoryState === 'error' ? 'text-amber-400' : 'text-stone-300'}>{inventoryState === 'loading' ? 'Loading' : inventoryState === 'error' ? 'Unavailable — check database connection' : 'Loaded'}</span></p>
         </div>
-        <div className="flex space-x-4">
+        <div className="flex flex-wrap gap-3">
+          <Link to="/admin/retail" className="px-5 py-3 border border-amber-500 rounded-full text-[10px] font-bold uppercase tracking-widest text-amber-400 hover:text-white">
+            New watch offers
+          </Link>
           <button 
             onClick={runIngest} 
             disabled={isIngesting}
             className="px-8 py-3 bg-white text-black rounded-full text-[10px] font-bold uppercase tracking-widest hover:bg-gold transition-all duration-500 shadow-xl disabled:opacity-50 group flex items-center space-x-3"
           >
             {isIngesting && <i className="fa-solid fa-spinner animate-spin"></i>}
-            <span>{isIngesting ? 'Agent Sourcing...' : 'Trigger Sourcing Agent'}</span>
+            <span>{isIngesting ? 'Importing eBay listings…' : 'Import eBay listings'}</span>
           </button>
         </div>
       </div>
@@ -83,10 +86,8 @@ const AdminDashboard: React.FC = () => {
         <div className="space-y-2">
           <h4 className="text-[11px] font-bold uppercase tracking-widest text-white">Getting Started</h4>
           <p className="text-xs text-stone-500 leading-relaxed max-w-2xl">
-            Prepare your collection for review:
-            <span className="text-stone-300 font-bold ml-1">(1) Click 'Trigger Sourcing Agent'</span> to find raw listings. 
-            <span className="text-stone-300 font-bold ml-1">(2) Open the Curation Queue</span> to generate a description draft.
-            <span className="text-stone-300 font-bold ml-1">(3) Review and publish</span> each listing after checking the source and description.
+            Review eBay imports in the <Link className="underline text-stone-300" to="/admin/inventory">Curation Queue</Link>.
+            {' '}Check the source photos before drafting. For new watches, open New watch offers to find retailer discounts of at least 15% off RRP.
           </p>
         </div>
       </div>

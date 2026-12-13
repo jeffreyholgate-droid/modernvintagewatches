@@ -1,0 +1,400 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { addRetailOffer, fetchRetailOffers, hasToken, importRetailCSV, scanRetailOffers } from '../lib/api';
+import { formatPence } from '../lib/cart-pricing';
+import { cleanOffer, pence, productLink, qualifyingDiscount } from '../server/retailers/policy';
+import type { RetailEntry, RetailQueue } from '../server/retailers/types';
+import './retail-offers.css';
+
+type Source = RetailQueue['sources'][number];
+type Offer = RetailQueue['offers'][number];
+type Editor = 'manual' | 'csv';
+const header = 'retailer,url,title,reference,price_gbp,rrp_gbp,rrp_evidence,in_stock,condition';
+const modes = { scan: 'Website scan', feed: 'Retailer feed', import: 'Import only' };
+const states = { all: 'All offers', margin: 'Meets target', conflict: 'Verify RRP', blocked: 'Check pricing', stale: 'Recheck stock and price' };
+const pageSize = 25;
+
+// Truncate for display so a price just below the threshold never appears eligible.
+function discount(price: number, rrp: number) {
+  return Math.floor((rrp - price) * 10000 / rrp) / 100;
+}
+
+function safeUrl(value?: string) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url : null;
+  } catch { return null; }
+}
+
+function isConnected(source: Source) {
+  return source.mode === 'scan' || source.mode === 'feed';
+}
+
+function RetailLink({ source, selected = false }: { source: Source; selected?: boolean }) {
+  const link = safeUrl(source.url);
+  if (!link) return selected ? null : <>{source.name}</>;
+  return <a href={link.href} className="ro-link" target="_blank" rel="noopener noreferrer"
+    aria-label={selected ? `Open ${source.name} in a new tab` : source.name}>
+    {selected ? 'Open retailer' : source.name} <span aria-hidden="true">↗︎</span>
+  </a>;
+}
+
+function checkedAt(date?: string) {
+  if (!date || !Number.isFinite(Date.parse(date))) return 'Awaiting check';
+  return new Date(date).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function state(offer: Offer) {
+  if (offer.stale || !offer.inStock) return 'stale';
+  if (offer.rrpConflict) return 'conflict';
+  return offer.passesMargin && offer.retailPricePence != null ? 'margin' : 'blocked';
+}
+
+function errorText(error: unknown) {
+  const code = error instanceof Error ? error.message : '';
+  switch (code) {
+    case 'RETAIL_DISCOUNT_TOO_LOW': return 'The retailer must offer at least 15% off RRP.';
+    case 'RETAIL_INVALID': return 'Check the product link, condition, stock, prices and explicit RRP evidence.';
+    case 'RETAIL_CONFLICT': return 'Someone updated the queue. Reload it and check the latest offers.';
+    case 'RETAIL_INVALID_CSV': return 'Check the CSV columns, currency amounts and evidence against the template.';
+    case 'RETAIL_TOO_MANY': return 'This import is too large. Split it into smaller files.';
+    case 'RETAIL_UNAVAILABLE': return 'The retailer queue is unavailable. Try again in a moment.';
+    default: return 'The request could not be confirmed. Reload the queue before retrying.';
+  }
+}
+
+function sourceStatus(source: Source) {
+  const counts = source.checked != null ? `${source.checked} checked · ${source.accepted ?? 0} accepted` : '';
+  const status = source.issue || (source.complete === false ? 'Partial results' : '');
+  return [counts, status].filter(Boolean).join(' · ') ||
+    (isConnected(source) ? 'No scan recorded yet.' : 'Add a verified offer or import a CSV.');
+}
+
+function FindSale({ source }: { source: Source }) {
+  const url = safeUrl(source.url);
+  if (!url) return null;
+  const query = `site:${url.hostname.replace(/^www\./, '')} "RRP" watch sale "in stock" -preowned -"pre-owned" -"ex-display"`;
+  return <a className="ro-link" href={'https://www.google.co.uk/search?q=' + encodeURIComponent(query)}
+    target="_blank" rel="noreferrer noopener" aria-label={`Search Google for ${source.name} watch offers`}>
+    Search for offers ↗︎
+  </a>;
+}
+
+function OfferEditor({ mode, onClose, onSave, retailers }: {
+  mode: Editor;
+  onClose: () => void;
+  onSave: (result: RetailQueue) => void;
+  retailers: string[];
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [sale, setSale] = useState('');
+  const [rrp, setRRP] = useState('');
+  const pricePence = pence(sale);
+  const rrpPence = pence(rrp);
+  const eligible = qualifyingDiscount(pricePence, rrpPence);
+
+  useEffect(() => {
+    const node = ref.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const data = new FormData(event.currentTarget);
+    const text = (key: string) => String(data.get(key) ?? '').trim();
+    setError('');
+    try {
+      setSaving(true);
+      if (mode === 'csv') {
+        const file = data.get('file');
+        if (!(file instanceof File) || !file.size || file.size > 3_000_000 || !/\.csv$/i.test(file.name)) {
+          setError('Select a non-empty CSV file up to 3 MB.'); return;
+        }
+        const contents = await file.text();
+        if (contents.includes('\0')) { setError('Save the CSV as plain UTF-8 text.'); return; }
+        onSave(await importRetailCSV(contents));
+      } else {
+        if (!productLink(text('url'))) { setError('Use an HTTPS link to the specific product page.'); return; }
+        if (pricePence < 50 || rrpPence < 50) { setError('Enter GBP prices from £0.50 to £999,999.99 with up to two decimal places.'); return; }
+        if (!eligible) { setError(errorText(new Error('RETAIL_DISCOUNT_TOO_LOW'))); return; }
+        const input: RetailEntry = {
+          retailer: text('retailer'), title: text('title'), url: text('url'),
+          reference: text('reference') || undefined, rrpEvidence: text('evidence').replace(/\s+/g, ' '),
+          pricePence, rrpPence, inStock: true, condition: 'new',
+        };
+        if (!cleanOffer({ ...input, checkedAt: new Date().toISOString() })) {
+          setError('Check that this is a new, in-stock watch. Use the explicit RRP label followed by the same GBP amount you entered above.'); return;
+        }
+        onSave(await addRetailOffer(input));
+      }
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally { setSaving(false); }
+  }
+
+  return <dialog ref={ref} aria-labelledby="retail-dialog-title" onCancel={event => {
+    event.preventDefault();
+    if (!saving) onClose();
+  }}>
+    <form onSubmit={submit}>
+      <div className="ro-row">
+        <h2 id="retail-dialog-title">{mode === 'csv' ? 'Import retailer offers' : 'Add an offer'}</h2>
+        <button className="ro-link" type="button" disabled={saving} onClick={onClose}>Cancel</button>
+      </div>
+      <fieldset disabled={saving}>
+        {mode === 'csv' ? <>
+          <p>Use one row per watch from any UK retailer. Save as a comma-separated UTF-8 file with up to 3,000 watches and a maximum size of 3 MB.</p>
+          <a className="ro-link" href={'data:text/csv;charset=utf-8,' + encodeURIComponent(header + '\r\n')} download="MVW-retail-offers.csv">Download CSV template</a>
+          <p>Enter prices in pounds, with up to two decimal places. Use <b>true</b> or <b>false</b> for stock and <b>new</b> for condition. Add the product link and the retailer’s explicit RRP label followed by the matching amount. Quote fields containing commas.</p>
+          <label>Offers CSV<input type="file" name="file" accept=".csv,text/csv" required /></label>
+        </> : <>
+          <div className="ro-pair">
+            <label>Retailer<input name="retailer" list="ro-retailers" required minLength={2} maxLength={80} /></label>
+            <datalist id="ro-retailers">{retailers.map(name => <option key={name} value={name} />)}</datalist>
+            <label>Reference (optional)<input name="reference" maxLength={100} /></label>
+          </div>
+          <label>Product URL<input type="url" name="url" required maxLength={2048} placeholder="https://" /></label>
+          <label>Watch title<input name="title" required minLength={3} maxLength={200} /></label>
+          <div className="ro-pair">
+            <label>Sale price (£)<input required inputMode="decimal" value={sale} name="price" onChange={e => setSale(e.target.value)} /></label>
+            <label>RRP (£)<input required inputMode="decimal" value={rrp} name="rrp" onChange={e => setRRP(e.target.value)} /></label>
+          </div>
+          <div className="ro-note" data-status={eligible ? 'margin' : undefined} role="status">
+            {pricePence && rrpPence ? (eligible ? `${discount(pricePence, rrpPence)}% off RRP · Meets the 15% minimum` :
+              `For 15% off, the sale price must be ${formatPence(Math.floor(rrpPence * 85 / 100))} or less.`) : 'The retailer must offer at least 15% off RRP.'}
+          </div>
+          <label>RRP evidence<textarea name="evidence" required rows={2} minLength={3} maxLength={240}
+            placeholder="Copy the retailer’s label and matching amount, e.g. RRP £2,000" /></label>
+          <small>“Was” and “original price” alone cannot establish RRP.</small>
+        </>}
+        <label className="ro-confirm"><input type="checkbox" required />
+          {mode === 'csv' ? 'I have checked the watch condition, stock, sale prices and RRP evidence in this file.' :
+            'I have confirmed this watch is brand new and in stock, and checked the sale price and RRP.'}
+        </label>
+      </fieldset>
+      {error && <p className="ro-error" role="alert">{error}</p>}
+      <button type="submit" className="ro-button ro-primary" disabled={saving}>
+        {saving ? 'Saving…' : mode === 'csv' ? 'Import for review' : 'Save for review'}
+      </button>
+    </form>
+  </dialog>;
+}
+
+function OfferTable({ offers }: { offers: Offer[] }) {
+  const [filter, setFilter] = useState<keyof typeof states>('all');
+  const [retailer, setRetailer] = useState('');
+  const [query, setQuery] = useState('');
+  const [order, setOrder] = useState('discount');
+  const [page, setPage] = useState(0);
+  const names = [...new Set(offers.map(item => item.retailer))].sort();
+  const search = query.trim().toLowerCase();
+  const matched = offers.filter(item => (!retailer || item.retailer === retailer) &&
+    [item.title, item.retailer, item.reference].join(' ').toLowerCase().includes(search));
+  const filtered = matched.filter(item => filter === 'all' || state(item) === filter).sort((a, b) =>
+    order === 'newest' ? Date.parse(b.checkedAt) - Date.parse(a.checkedAt)
+      : order === 'price' ? a.pricePence - b.pricePence
+      : a.pricePence / a.rrpPence - b.pricePence / b.rrpPence);
+  const start = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1)) * pageSize;
+  const rows = filtered.slice(start, start + pageSize);
+  return <section className="ro-panel">
+    <div className="ro-row">
+      <h2>Review queue <span>{offers.length}</span></h2>
+      {offers.length > 0 && <div className="ro-tools">
+        <input type="search" value={query} aria-label="Search offers" placeholder="Watch, reference or retailer"
+          onChange={e => { setQuery(e.target.value); setPage(0); }} />
+        <select value={retailer} aria-label="Filter by retailer" onChange={e => { setRetailer(e.target.value); setPage(0); }}>
+          <option value="">All retailers</option>
+          {names.map(value => <option key={value}>{value}</option>)}
+        </select>
+        <select value={order} aria-label="Sort offers" onChange={e => { setOrder(e.target.value); setPage(0); }}>
+          <option value="discount">Highest discount</option><option value="newest">Latest check</option><option value="price">Lowest sale price</option>
+        </select>
+      </div>}
+    </div>
+    <p>MVW estimates include the standard margin and delivery allowance. Check inbound postage separately. The target keeps the MVW price at least 15% below RRP.</p>
+    {offers.length > 0 && <div role="group" aria-label="Filter by review status" className="ro-filters">
+      {(Object.keys(states) as Array<keyof typeof states>).map(key =>
+        <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); setPage(0); }}>
+          {states[key]} <span>{key === 'all' ? matched.length : matched.filter(item => state(item) === key).length}</span>
+        </button>)}
+    </div>}
+    {rows.length ? <table className="ro-offers">
+      <thead><tr><th>Watch and source</th><th>Retailer price</th><th>RRP</th><th>MVW estimate</th><th>Review</th></tr></thead>
+      <tbody>{rows.map(item => {
+        const link = safeUrl(item.url);
+        const status = state(item);
+        const price = item.retailPricePence;
+        return <tr key={item.id}>
+          <td>
+            <strong>{item.title}</strong>
+            {item.reference && <small>Ref. {item.reference}</small>}
+            {link ? <a className="ro-link" href={link.href} target="_blank" rel="noopener noreferrer" title={link.hostname}>{item.retailer} ↗︎</a> : <small>{item.retailer}</small>}
+            <small>Checked {checkedAt(item.checkedAt)}</small>
+          </td>
+          <td data-label="Retailer price">
+            <b>{formatPence(item.pricePence)}</b>
+            <small>{discount(item.pricePence, item.rrpPence)}% off RRP</small>
+          </td>
+          <td data-label="RRP">{formatPence(item.rrpPence)}
+            {item.rrpConflict && <small>Confirm conflicting RRP</small>}
+            <details><summary>Evidence</summary>{item.rrpEvidence}</details>
+          </td>
+          <td data-label="MVW estimate">{price == null ? 'Unavailable' : formatPence(price)}
+            {price != null && <small>{price > item.rrpPence ? 'Above RRP' : `${discount(price, item.rrpPence)}% below RRP`}</small>}
+          </td>
+          <td data-label="Review"><span className="ro-tag" data-status={status}>{states[status]}</span>
+            <small>{status === 'stale' ? 'Confirm availability and current prices.' : status === 'conflict'
+              ? 'Check the manufacturer’s UK price for this reference.' : status === 'blocked'
+              ? 'Margin and 15% saving need review.' : 'Confirm costs and image rights.'}</small>
+          </td>
+        </tr>;
+      })}</tbody>
+    </table> : <div className="ro-empty">{offers.length
+      ? <><p>No offers match your filters.</p><button className="ro-link" onClick={() => { setQuery(''); setRetailer(''); setFilter('all'); setPage(0); }}>Clear filters</button></>
+      : <><strong>No offers saved yet</strong><p>Choose a retailer above or import verified sale prices.</p></>}</div>}
+    {filtered.length > pageSize && <div className="ro-row">
+      <button className="ro-button" disabled={start === 0} onClick={() => setPage(start / pageSize - 1)}>Previous</button>
+      <span>{start + 1}–{start + rows.length} of {filtered.length}</span>
+      <button className="ro-button" disabled={start + pageSize >= filtered.length} onClick={() => setPage(start / pageSize + 1)}>Next</button>
+    </div>}
+  </section>;
+}
+
+export default function RetailOffers() {
+  const [queue, setQueue] = useState<RetailQueue>();
+  const [sourceId, setSourceId] = useState('');
+  const [busy, setBusy] = useState<'load' | 'scan' | 'batch' | null>('load');
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const sources = queue?.sources ?? [];
+  const connected = sources.filter(isConnected);
+  const source = sources.find(s => s.id === sourceId) ?? connected[0] ?? sources[0];
+  const requestId = useRef(0);
+
+  function showResults(result: RetailQueue, action: 'load' | 'scan' | Editor) {
+    setQueue(result); setError(''); setEditor(null);
+    const scanned = result.sources.find(s => s.id === source?.id);
+    const counts = result.summary;
+    if (action === 'scan') {
+      setNotice(scanned ? `${scanned.name} · ${sourceStatus(scanned)}` : 'Check source coverage below.');
+      return;
+    }
+    const message = action === 'load' ? '' : action === 'manual' ? 'Offer saved for private review.' : 'Import complete.';
+    setNotice(message && counts ? `${message} ${counts.checked} checked · ${counts.accepted} accepted · ${counts.skipped} skipped` : message);
+  }
+
+  async function scanAll() {
+    if (busy || !connected.length) return;
+    const id = ++requestId.current;
+    setBusy('batch'); setError('');
+    let checked = 0, accepted = 0;
+    const incomplete: string[] = [];
+    const failures: string[] = [];
+    try {
+      for (const [index, current] of connected.entries()) {
+        if (id !== requestId.current || !hasToken()) return;
+        setNotice(`Checking ${index + 1} of ${connected.length} · ${current.name}`);
+        try {
+          const next = await scanRetailOffers(current.id);
+          if (id !== requestId.current) return;
+          setQueue(next);
+          const scanned = next.sources.find(entry => entry.id === current.id);
+          if (!scanned || scanned.complete !== true || scanned.issue) incomplete.push(current.name);
+          checked += scanned?.checked ?? next.summary?.checked ?? 0;
+          accepted += scanned?.accepted ?? next.summary?.accepted ?? 0;
+        } catch {
+          failures.push(current.name);
+        }
+      }
+      if (id !== requestId.current) return;
+      const messages = [`${checked} checked · ${accepted} accepted across ${connected.length} connected sources.`];
+      if (incomplete.length) messages.push(`Partial coverage for ${incomplete.join(', ')}. See Source coverage for details.`);
+      setNotice(messages.join(' '));
+      if (failures.length) setError(`Could not confirm results for ${failures.join(', ')}. Reload the queue before retrying.`);
+    } finally {
+      if (requestId.current === id) setBusy(null);
+    }
+  }
+
+  async function refresh(scan?: string) {
+    const id = ++requestId.current;
+    setBusy(scan ? 'scan' : 'load'); setError(''); setNotice('');
+    try {
+      const result = await (scan ? scanRetailOffers(scan) : fetchRetailOffers());
+      if (requestId.current === id) showResults(result, scan ? 'scan' : 'load');
+    } catch (caught) {
+      if (requestId.current === id) setError(errorText(caught));
+    } finally {
+      if (requestId.current === id) setBusy(null);
+    }
+  }
+  useEffect(() => {
+    void refresh();
+    return () => { requestId.current++; };
+  }, []);
+
+  return <div className="retail-offers">
+    <div className="ro-wrap">
+      <div className="ro-row">
+        <Link className="ro-link" to="/admin/inventory">← Curation Queue</Link>
+        <button type="button" disabled={!!busy} className="ro-link" onClick={() => refresh()}>Reload queue</button>
+      </div>
+      <header className="ro-row">
+        <div><h1>New watch offers</h1>
+          <p>Find brand-new watches in stock at UK retailers for at least 15% off the recommended retail price.</p>
+        </div>
+        <div className="ro-tools">
+          <button type="button" className="ro-button" disabled={!!busy || !queue} onClick={() => setEditor('csv')}>Import CSV</button>
+          <button type="button" className="ro-button ro-primary" disabled={!!busy || !queue} onClick={() => setEditor('manual')}>Add an offer</button>
+        </div>
+      </header>
+      {busy === 'load' && <p role="status">Loading retailer offers…</p>}
+      {error && <p className="ro-error" role="alert">{error}</p>}
+      {queue && <>
+        <section className="ro-panel">
+          {source ? <>
+            <div className="ro-row">
+              <div>
+                <div className="ro-tools"><h2>Retailer source</h2><RetailLink source={source} selected /><FindSale source={source} /></div>
+                <p>{modes[source.mode ?? 'import']} · {checkedAt(source.checkedAt)}</p>
+              </div>
+              <div className="ro-tools">
+                <select aria-label="Retailer source" value={source.id} disabled={!!busy}
+                  onChange={event => { setSourceId(event.target.value); setNotice(''); }}>
+                  {sources.map(s => <option key={s.id} value={s.id}>{s.name} · {modes[s.mode ?? 'import']}</option>)}
+                </select>
+                {isConnected(source) &&
+                  <button type="button" className="ro-button ro-primary" disabled={!!busy}
+                    onClick={() => refresh(source.id)}>{busy === 'scan' ? 'Scanning…' : 'Scan retailer'}</button>}
+                {connected.length > 0 && <button type="button" className="ro-button" disabled={!!busy}
+                  onClick={scanAll}>{busy === 'batch' ? 'Checking sources…' : 'Check connected sources'}</button>}
+              </div>
+            </div>
+            {(!notice && (source.issue || source.complete === false)) || !isConnected(source)
+              ? <p className="ro-note">{sourceStatus(source)}</p> : null}
+            <details>
+              <summary>Source coverage · {connected.length} connected · {sources.length - connected.length} import only</summary>
+              <p>Use each search link to find other sale pages. Check the RRP and stock on the product page before importing a result.</p>
+              <div className="ro-scroll"><table>
+                <thead><tr><th>Retailer</th><th>Method</th><th>Last check</th><th>Results</th><th>Search</th></tr></thead>
+                <tbody>{sources.map(s => <tr key={s.id}><td><RetailLink source={s} /></td><td>{modes[s.mode ?? 'import']}</td>
+                  <td>{checkedAt(s.checkedAt)}</td><td>{sourceStatus(s)}</td><td><FindSale source={s} /></td></tr>)}</tbody>
+              </table></div>
+            </details>
+          </> : <p>No connected sources yet. Use Import CSV or Add an offer to review a UK retailer.</p>}
+          <p><strong>Private review only.</strong> Confirm availability, margin and permission to use photographs before listing. Offers never publish automatically.</p>
+        </section>
+        {notice && <p className="ro-note" role="status">{notice}</p>}
+        <OfferTable offers={queue.offers} />
+      </>}
+      {editor && <OfferEditor mode={editor} retailers={sources.map(s => s.name)} onClose={() => setEditor(null)}
+        onSave={result => showResults(result, editor)} />}
+    </div>
+  </div>;
+}

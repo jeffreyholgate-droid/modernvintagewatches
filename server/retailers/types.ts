@@ -1,0 +1,21 @@
+export type RetailEntry = {
+  retailer: string;
+  url: string;
+  title: string;
+  reference?: string;
+  pricePence: number;
+  rrpPence: number;
+  rrpEvidence: string;
+  rrpConflict?: boolean;
+  inStock: boolean;
+  condition: 'new';
+};
+export type RetailOffer = RetailEntry & { checkedAt: string };
+export type RetailScan = { offers: RetailOffer[]; complete: boolean; issue?: string; checked: number };
+export type RetailQueue = {
+  summary?: { checked: number; accepted: number; skipped: number };
+  offers: Array<RetailOffer & {
+    id: string; channel: string; retailPricePence: number | null; passesMargin: boolean; stale: boolean;
+  }>;
+  sources: Array<{ id: string; name: string; url?: string; mode?: 'scan' | 'feed' | 'import'; checkedAt?: string; complete?: boolean; issue?: string; checked?: number; accepted?: number }>;
+};

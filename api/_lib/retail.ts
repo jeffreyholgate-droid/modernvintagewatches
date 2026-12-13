@@ -1,0 +1,144 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Category } from '../../types.js';
+import { getSettings, getSupabase } from './db.js';
+import { json, readJson } from './respond.js';
+import { pricingForItem } from './pricing.js';
+import { directory } from '../../server/retailers/directory.js';
+import { cleanOffer, qualifyingDiscount, readRetailCSV } from '../../server/retailers/policy.js';
+import { scanJura } from '../../server/retailers/jura.js';
+import { scanHinds } from '../../server/retailers/hinds.js';
+import { scanWatchSource } from '../../server/retailers/watch-source.js';
+import { scanBeaverbrooks } from '../../server/retailers/beaverbrooks.js';
+import { scanApprovedFeed } from '../../server/retailers/approved-feed.js';
+import type { RetailScan, RetailQueue, RetailOffer } from '../../server/retailers/types.js';
+
+const prefix = 'retail-watch:v1:';
+const linkId = (url: string) => createHash('sha256').update(url).digest('hex');
+const expiry = 24 * 3600_000;
+type Snapshot = RetailScan & { revision: string; checkedAt: string; accepted: number };
+type Book = Map<string, Snapshot>;
+const local: Book = new Map();
+type Scanner = () => Promise<RetailScan>;
+function connected() {
+  const entries = new Map<string, Scanner>([['watch-source', scanWatchSource], ['jura', scanJura], ['hinds', scanHinds]]);
+  if (process.env.BEAVERBROOKS_FEED_JSON) entries.set('beaverbrooks', scanBeaverbrooks);
+  if (process.env.MVW_RETAIL_FEED_JSON) entries.set('approved', scanApprovedFeed);
+  return entries;
+}
+
+// This is private acquisition research. Keep it out of eBay inventory, the
+// photo pipeline, customer checkout and the single default pricing record.
+async function readBook(): Promise<Book> {
+  const db = getSupabase();
+  if (!db) return new Map(local);
+  const {data,error} = await db.from('settings').select('id,data').like('id', prefix+'%');
+  if (error || !data) throw Error('RETAIL_UNAVAILABLE');
+  const rows: Book = new Map();
+  for (const {id,data: saved} of data) {
+    if (!id.startsWith(prefix) || !saved?.revision || !Array.isArray(saved.offers)) throw Error('RETAIL_UNAVAILABLE');
+    rows.set(id.slice(prefix.length),saved);
+  }
+  return rows;
+}
+async function save(id: string, next: Snapshot, previous?: Snapshot) {
+  const db = getSupabase();
+  if (!db) {
+    if (local.get(id)?.revision !== previous?.revision) throw Error('RETAIL_CONFLICT');
+    local.set(id,next); return;
+  }
+  const key = prefix + id;
+  const result = previous
+    ? await db.from('settings').update({data:next,updated_at:new Date().toISOString()})
+      .eq('id',key).eq('data->>revision',previous.revision).select('id')
+    : await db.from('settings').insert({id:key,data:next}).select('id');
+  if (result.error?.code === '23505' || (!result.error && result.data?.length !== 1)) throw Error('RETAIL_CONFLICT');
+  if (result.error) throw Error('RETAIL_UNAVAILABLE');
+}
+
+function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): RetailQueue {
+  const scanners = connected();
+  const sources: RetailQueue['sources'] = directory.map(source => ({
+    ...source, mode: scanners.has(source.id) ? source.id === 'beaverbrooks' ? 'feed' : 'scan' : 'import',
+  }));
+  if (scanners.has('approved') || book.has('approved'))
+    sources.push({id:'approved', name:'Approved merchant feeds',mode:scanners.has('approved')?'feed':'import'});
+  for (const source of sources) {
+    const latest = book.get(source.id);
+    if (latest) Object.assign(source, { checkedAt: latest.checkedAt, checked: latest.checked, accepted: latest.accepted,
+      issue: latest.issue, complete: latest.complete });
+  }
+  const byLink = new Map<string, RetailQueue['offers'][number]>();
+  for (const [channel, snapshot] of book) {
+    for (const item of snapshot.offers) {
+      const offer = cleanOffer(item);
+      if (!offer || !qualifyingDiscount(offer.pricePence,offer.rrpPence)) continue;
+      const id = linkId(offer.url);
+      const prior = byLink.get(id);
+      if (prior && prior.checkedAt >= offer.checkedAt) continue;
+      const stale = (!snapshot.complete && offer.checkedAt < snapshot.checkedAt) ||
+        Date.now()-Date.parse(offer.checkedAt)>expiry;
+      let retailPricePence: number | null = null;
+      try {
+        retailPricePence = pricingForItem({ category:Category.WATCH, priceGbp:offer.pricePence/100,shippingGbp:0 },settings).retailPricePence;
+      } catch { /* Leave a lead visible even if the price needs attention. */ }
+      byLink.set(id,{...offer, channel, id, retailPricePence, stale,
+        passesMargin: !stale && !offer.rrpConflict && retailPricePence !== null && qualifyingDiscount(retailPricePence,offer.rrpPence)});
+    }
+  }
+  return {sources,offers:[...byLink.values()]};
+}
+
+export async function retailHandler(req: any, res: any) {
+  try {
+    const [book,settings] = await Promise.all([readBook(),getSettings()]);
+    if (req.method === 'GET') return json(res,200,queue(book,settings));
+    let body;
+    try { body = await readJson(req); } catch { return json(res,400,{error:'RETAIL_INVALID'}); }
+    const action = body?.action;
+    const channel = action === 'scan' ? body.source : 'manual';
+    const previous = book.get(channel);
+    let result: RetailScan;
+    const checkedAt = new Date().toISOString();
+    if (action === 'scan') {
+      const run = connected().get(channel);
+      if (!run) return json(res,400,{error:'RETAIL_INVALID'});
+      result = await run();
+    } else if (action === 'csv') {
+      const rows = readRetailCSV(body.csv,checkedAt);
+      const offers = rows.map(cleanOffer).filter((offer):offer is RetailOffer => !!offer);
+      result = { offers, complete:true, checked:rows.length };
+    } else if (action === 'add') {
+      const offer = cleanOffer({...body.offer,checkedAt});
+      if (!offer) return json(res,400,{error:'RETAIL_INVALID'});
+      if (!qualifyingDiscount(offer.pricePence,offer.rrpPence)) return json(res,400,{error:'RETAIL_DISCOUNT_TOO_LOW'});
+      result = { offers:[offer],complete:true,checked:1 };
+    } else return json(res,400,{error:'RETAIL_INVALID'});
+
+    const candidates = new Map<string,RetailOffer>();
+    const retained = new Map<string,RetailOffer>();
+    if (channel === 'manual' || !result.complete) {
+      for (const old of previous?.offers ?? []) retained.set(old.url,old);
+    }
+    for (const input of result.offers) {
+      const offer = cleanOffer(input);
+      if (!offer) continue;
+      retained.delete(offer.url);
+      candidates.delete(offer.url);
+      if (qualifyingDiscount(offer.pricePence,offer.rrpPence)) candidates.set(offer.url,offer);
+    }
+    if (action === 'csv' && !candidates.size) return json(res,400,{error:'RETAIL_INVALID_CSV'});
+    for (const [url,offer] of candidates) retained.set(url,offer);
+    const snapshot: Snapshot = { ...result,offers:[...retained.values()],accepted:candidates.size,
+      revision:randomUUID(),checkedAt };
+    book.set(channel,snapshot);
+    const data = queue(book,settings);
+    data.summary = {checked:result.checked,accepted:candidates.size,skipped:result.checked-candidates.size};
+    if (retained.size > 3000 || Buffer.byteLength(JSON.stringify(data)) > 3_900_000) throw Error('RETAIL_TOO_MANY');
+    await save(channel,snapshot,previous);
+    return json(res,200,data);
+  } catch (e) {
+    if (e instanceof Error && ['RETAIL_CONFLICT','RETAIL_TOO_MANY','RETAIL_INVALID_CSV'].includes(e.message))
+      return json(res,e.message==='RETAIL_CONFLICT'?409:400,{error:e.message});
+    return json(res,503,{error:'RETAIL_UNAVAILABLE'});
+  }
+}
