@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { globalStore, AppStateItem } from '../lib/store';
 import { PublishState } from '../types';
 import { checkPhotoSource, runCurate, patchItem, savePhotoSelection } from '../lib/api';
@@ -40,11 +40,14 @@ const AdminInventory: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [photoApproval, setPhotoApproval] = useState<WatchPhoto[] | null>(null);
   const [oakCover, setOakCover] = useState('');
-  const [view, setView] = useState<'candidates' | 'published' | 'all'>('candidates');
-  const [selectionFilter, setSelectionFilter] = useState<'all' | Selection['decision']>('all');
+  const [params, setParams] = useSearchParams();
+  const scope = params.get('view');
+  const view = scope === 'published' || scope === 'all' || scope === 'active' ? scope : 'candidates';
+  const decision = params.get('photos');
+  const selectionFilter = decision === 'hold' || decision === 'suitable' || decision === 'unreviewed' ? decision : 'all';
   const [checking, setChecking] = useState<AppStateItem | null>(null);
   const [notice, setNotice] = useState('');
-  const inView = items.filter(item => view === 'all' || (view === 'published'
+  const inView = items.filter(item => view === 'all' || (view === 'active' && item.status === 'ACTIVE') || (view === 'published'
     ? item.publishStatus === PublishState.PUBLISHED
     : item.status === 'ACTIVE' && item.publishStatus !== PublishState.PUBLISHED));
   const visible = inView.filter(item => selectionFilter === 'all' || item.photoSelection?.decision === selectionFilter);
@@ -128,9 +131,10 @@ const AdminInventory: React.FC = () => {
           <p className="text-stone-600 text-sm">Check the original photographs before drafting a listing.</p>
         </div>
         <label className="text-sm text-stone-700">Show
-          <select value={view} onChange={event => setView(event.target.value as typeof view)}
+          <select value={view} onChange={event => setParams({ view: event.target.value, photos: selectionFilter }, { replace: true })}
             className="ml-2 border border-stone-300 bg-white p-2">
             <option value="candidates">Active candidates</option>
+            <option value="active">All active watches</option>
             <option value="published">Published watches</option>
             <option value="all">All watches</option>
           </select>
@@ -140,7 +144,7 @@ const AdminInventory: React.FC = () => {
       {items.some(item => item.photoSelection) && <div className="inventory-photo-filters" role="group" aria-label="Filter by source photo review">
         {(['all', 'unreviewed', 'suitable', 'hold'] as const).map(key =>
           <button key={key} type="button" aria-pressed={selectionFilter === key}
-            onClick={() => { setNotice(''); setSelectionFilter(key); }}>
+            onClick={() => { setNotice(''); setParams({ view, photos: key }, { replace: true }); }}>
             {key === 'all' ? 'All decisions' : decisions[key]}
             <span>{key === 'all' ? inView.length : inView.filter(item => item.photoSelection?.decision === key).length}</span>
           </button>)}

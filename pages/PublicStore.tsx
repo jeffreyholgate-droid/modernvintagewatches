@@ -49,6 +49,40 @@ const PublicStore: React.FC = () => {
     return sorted;
   }, [items, query, sort]);
 
+  // A deliberately small selection deserves a whole page. Keep the regular
+  // grid when a shopper narrows a larger collection with search.
+  if (!loading && !loadError && items.length === 1) {
+    const watch = items[0];
+    const title = watch.titleBoutique || watch.titleRaw;
+    const price = publicPrice(watch);
+    const summary = watch.description?.split(/\n\s*\n/)[0]?.trim();
+    const path = `/item/${watch.id}`;
+    return (
+      <section className="bg-page max-w-6xl mx-auto px-6 pt-24 md:pt-32 pb-16">
+        <div className="grid md:grid-cols-2 items-center gap-y-8 md:gap-x-14 lg:gap-x-24">
+          <Link to={path} className="group block w-full max-w-md mx-auto">
+            <WatchPhoto photo={storefrontPhotos(watch)[0]} alt={title} eager />
+          </Link>
+          <div className="max-w-md mx-auto w-full">
+            <p className="text-[10px] tracking-[0.25em] uppercase text-muted">Selected by MVW</p>
+            <h1 className="mt-4 text-3xl lg:text-4xl leading-tight tracking-tight">{title}</h1>
+            {summary && summary.length < 360 && <p className="mt-6 text-sm leading-relaxed text-muted">{summary}</p>}
+            <div className="mt-7 pt-5 border-t border-line">
+              <p className="text-xl">{price ? formatPence(price.retailPricePence) : 'Price unavailable'}</p>
+              {watch.publishStatus !== PublishState.PUBLISHED
+                ? <p className="mt-2 text-xs text-muted">Preview only · Unavailable to order</p>
+                : price && <p className="mt-2 text-xs text-muted">UK delivery included</p>}
+            </div>
+            <Link to={path} className="mt-7 block text-center bg-black text-white text-xs uppercase tracking-widest px-5 py-4 hover:opacity-90">
+              View watch and condition
+            </Link>
+            <Link to="/ordering" className="mt-5 inline-block text-sm underline underline-offset-4">How ordering works</Link>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <div className="bg-page min-h-screen pt-24">
       {/* Minimal editorial header (SSENSE-like) */}
@@ -110,7 +144,8 @@ const PublicStore: React.FC = () => {
             <p className="text-muted">{items.length ? 'No watches match your search.' : 'Our collection is being prepared. Please check back soon.'}</p>
           </div>
         ) : (
-          <div className={items.length <= 3 ? 'grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-12'
+          <div className={items.length === 2 ? 'max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12'
+            : items.length === 3 ? 'grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-12'
             : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12'}>
             {filtered.map((item) => (
               <Link key={item.id} to={`/item/${item.id}`} className="group">
