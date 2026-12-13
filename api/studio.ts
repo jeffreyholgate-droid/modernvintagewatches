@@ -14,6 +14,9 @@ import { photographWatch } from "./_lib/studio/photograph.js";
 import { openAIConfigured, openAITextModel } from "../server/openai-client.js";
 import { approveStudioPhoto, checkPhotoStorage, inventoryStudioSource, releaseEspressoCover, resumeOakPhoto, serveOakPhoto, stageOakPhoto } from "./_lib/studio/gallery.js";
 import { openEspressoProof, rejectEspressoProof } from "./_lib/studio/pending-espresso.js";
+import { serveEspressoProofs } from "./_lib/studio/espresso-proofs.js";
+import { espressoReleaseReady } from "./_lib/studio/espresso-storage.js";
+import { creamShopPreview } from "./_lib/studio/preview-collection.js";
 import { servePortraitReview } from "./_lib/studio/portraits.js";
 
 export const config = { maxDuration: 180 };
@@ -120,6 +123,10 @@ const safeErrors = new Set([
 export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  if (req.method === 'GET' && req.query?.espressoProofs !== undefined) {
+    if (!await requireAdmin(req, res)) return;
+    return serveEspressoProofs(req, res);
+  }
   if (req.method === 'GET' && (req.query?.portraits !== undefined || req.query?.portrait !== undefined)) {
     if (!await requireAdmin(req, res)) return;
     return servePortraitReview(req, res);
@@ -134,6 +141,8 @@ export default async function handler(req: any, res: any) {
       ok: true,
       presets: studioPresets,
       aiConfigured: openAIConfigured(),
+      fixedLeather: true,
+      espressoReleaseReady: creamShopPreview() && await espressoReleaseReady(),
       aiProvider: "openai",
       textModel: process.env.OPENAI_STUDIO_ANALYSIS_MODEL || openAITextModel(),
       isolationMode: "source-coordinate-grabcut",
@@ -216,6 +225,7 @@ export default async function handler(req: any, res: any) {
       action === "photograph"
         ? await photographWatch(source, mask, {
             stylePreset: input.stylePreset ?? "oak-study",
+            backgroundMode: input.backgroundMode,
             quarterTurns: input.quarterTurns,
             jsonResponse: input.responseFormat !== "png",
             referenceAssetPath: "public/studio/study-atmosphere-approved.jpg",

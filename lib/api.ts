@@ -7,7 +7,8 @@ import type {
   SourceCheck,
 } from "../api/_lib/order-operations";
 import type { WatchPhoto } from "./watch-photos";
-import type { MattePortrait } from "./matte-portraits";
+import type { CoverProof, MattePortrait } from "./matte-portraits";
+export type { CoverProof } from "./matte-portraits";
 
 const TOKEN_KEY = "chronos_admin_token";
 const AUTH_CHANGE = "mvw-admin-auth-change";
@@ -58,6 +59,10 @@ export async function studioRender(
 
 export function fetchMattePortraits(signal: AbortSignal) {
   return request<{ portraits: MattePortrait[] }>('/api/studio?portraits=1', { signal }, true);
+}
+
+export function fetchCoverProofs(signal: AbortSignal) {
+  return request<{ proofs: CoverProof[] }>('/api/studio?espressoProofs=1', { signal }, true);
 }
 
 export async function studioSavedPhoto(path: string, signal?: AbortSignal): Promise<Blob> {

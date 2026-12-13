@@ -24,6 +24,7 @@ export async function espressoFrame(
   mask: Buffer,
   contactMask: Buffer | undefined,
   turns = 0,
+  fixed = false,
 ): Promise<EspressoFrame> {
   if (!Number.isInteger(turns) || turns < 0 || turns > 3)
     throw Error("INVALID_PHOTOGRAPH_ORIENTATION");
@@ -76,14 +77,23 @@ export async function espressoFrame(
   const subjectWidth = right - left + 1,
     subjectHeight = bottom - top + 1;
   if (
-    Math.max(subjectWidth, subjectHeight) < 600 ||
+    Math.max(subjectWidth, subjectHeight) < (fixed ? 500 : 600) ||
     Math.min(subjectWidth, subjectHeight) < 350
   )
     throw Error("SOURCE_TOO_SMALL_FOR_HERO");
   // A broad crown or a wide bracelet stays inside the frame even when width limits the 83% height target.
-  const unit = Math.ceil(
+  let unit = Math.ceil(
     Math.max(subjectHeight / (5 * 0.83), subjectWidth / (4 * 0.94)),
   );
+  // Where the source cuts off the bracelet it must exit the frame. Extending
+  // the leather past the crop would leave a straight edge suspended in air.
+  if (fixed) {
+    if (left < 2 || right >= info.width - 2) throw Error("MASK_NEEDS_REVIEW");
+    if (top < 2 || bottom >= info.height - 2) {
+      unit = Math.min(unit, Math.floor((subjectHeight - 4) / 5));
+      if (subjectWidth > unit * 4 * 0.96) throw Error("MASK_NEEDS_REVIEW");
+    }
+  }
   return {
     source: photo,
     mask: matte,
@@ -186,6 +196,78 @@ const encode = (v: number) =>
       ),
     ),
   );
+
+/** Partial pixels contain both product and old background. Estimate both sides
+ * along the local edge normal. Regularise the unmix against the nearest real
+ * metal/strap as coverage falls: blindly subtracting paper amplifies JPEG noise
+ * and can create a coloured fringe or a black outline. Never change the core. */
+export function blendFixedEdge(
+  source: Buffer,
+  plate: Buffer,
+  matte: Buffer,
+  width: number,
+  i: number,
+  guide: Buffer,
+  whitePaper: boolean,
+) {
+  const x = i % width,
+    y = Math.floor(i / width),
+    height = matte.length / width;
+  const dx =
+    guide[y * width + Math.min(width - 1, x + 2)] -
+    guide[y * width + Math.max(0, x - 2)];
+  const dy =
+    guide[Math.min(height - 1, y + 2) * width + x] -
+    guide[Math.max(0, y - 2) * width + x];
+  const norm = Math.hypot(dx, dy);
+  if (!norm) return false;
+  let inside = -1,
+    outside = -1;
+  for (const sign of [1, -1]) {
+    if (sign < 0 && whitePaper) break;
+    for (let k = 1; k <= 16; k++) {
+      const sx = Math.round(x + (sign * k * dx) / norm),
+        sy = Math.round(y + (sign * k * dy) / norm);
+      if (sx < 0 || sy < 0 || sx >= width || sy >= height) break;
+      const j = sy * width + sx;
+      if (sign > 0 && matte[j] === 255) {
+        inside = j;
+        break;
+      }
+      if (sign < 0 && !matte[j]) {
+        outside = j;
+        break;
+      }
+    }
+  }
+  if (inside === -1) return false;
+  const a = matte[i] / 255;
+  const coverage = (0.28 * matte[i] + 0.72 * guide[i]) / 255;
+  const ridge = 0.08 + 0.32 * (1 - a);
+  for (let c = 0; c < 3; c++) {
+    const p = 4 * i + c;
+    const prior = linear[source[4 * inside + c]];
+    const background = whitePaper
+      ? 1
+      : outside === -1
+        ? prior
+        : linear[source[4 * outside + c]];
+    const measured = linear[source[p]] - (1 - a) * background;
+    const estimate = (a * measured + ridge * prior) / (a * a + ridge);
+    const trust =
+      estimate < 0 || estimate > 1
+        ? 0
+        : Math.max(0, 1 - Math.abs(estimate - prior) * 3);
+    const foreground =
+      outside === -1 && !whitePaper
+        ? prior
+        : Math.max(0, Math.min(1, prior + (estimate - prior) * trust));
+    plate[p] = encode(
+      coverage * foreground + (1 - coverage) * linear[plate[p]],
+    );
+  }
+  return true;
+}
 
 /** Remove the contribution of the seller's surface in a partially covered edge
  * pixel. Sample the new leather outside the silhouette to avoid blending a

@@ -576,13 +576,10 @@
 .studio-layout.studio-photograph-layout {
   grid-template-columns: minmax(215px, 275px) minmax(0, 1fr);
 }
-.studio-photo-settings,
-.studio-comparison {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
 .studio-photo-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(188px, 100%), 1fr));
+  gap: 14px;
   margin-bottom: 12px;
 }
 .studio-stage.studio-side-by-side {
@@ -592,6 +589,8 @@
   object-fit: contain;
 }
 .studio-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1px;
   background: var(--line);
 }
@@ -623,4 +622,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .studio-photo-settings { gap: 0; }
+  .studio-render-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

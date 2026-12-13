@@ -30,8 +30,10 @@ export async function inventoryStudioSource(itemId: unknown, url: unknown) {
 }
 
 export async function checkPhotoStorage() {
-  const { data, error } = await photoStorage().getBucket(bucketName);
+  const storage = photoStorage();
+  const { data, error } = await storage.getBucket(bucketName);
   if (error || data?.public !== false) throw new Error('STUDIO_STORAGE_UNAVAILABLE');
+  return storage.from(bucketName);
 }
 
 export async function stageOakPhoto(itemId: string, url: string, png: Buffer, manifest: PhotographManifest) {
@@ -136,11 +138,11 @@ async function readOakPhoto(itemId: string, hash: string) {
 }
 
 export async function resumeOakPhoto(proof: unknown) {
-  const { linked, sourceSha256, outputSha256, stylePreset } = await readProof(proof);
+  const { linked, sourceSha256, outputSha256, stylePreset, operatorStaged } = await readProof(proof);
   if ((await loadSource(linked.source)).sha256 !== sourceSha256) throw new Error('SOURCE_CHANGED');
   const png = await readOakPhoto(linked.item.id, outputSha256);
   return { png, manifest: { itemId: linked.item.id, url: linked.url, sourceSha256, outputSha256,
-    ...(stylePreset ? { stylePreset } : {}) } };
+    ...(stylePreset ? { stylePreset } : {}), ...(operatorStaged ? { operatorStaged: true } : {}) } };
 }
 
 export async function serveOakPhoto(itemId: unknown, hash: unknown, admin: boolean, res: any) {

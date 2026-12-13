@@ -1,4 +1,5 @@
-import { photoHashPattern, studioItemPattern } from '../../../lib/watch-photos.js';
+import { matchesPhotographSettings, type QuarterTurns } from '../../../lib/virtual-studio.js';
+import { photoHashPattern, studioItemPattern, watchPhotoUrls } from '../../../lib/watch-photos.js';
 import { signStudioProof } from '../auth.js';
 import { prepareWatch } from './ai.js';
 import { inventoryStudioSource } from './gallery.js';
@@ -9,30 +10,35 @@ import { assertOperatorProofAvailable } from './espresso-rejection.js';
 
 type Pending = {
   itemId: string; url: string; sourceSha256: string; outputSha256: string; maskSha256: string;
-  width: number; height: number; sourceScale: number; quarterTurns: number; protectedPixelCount: number;
+  width: number; height: number; sourceScale: number; quarterTurns: QuarterTurns; protectedPixelCount: number;
+  qualityNote?: string; model?: string;
 };
 
 // Read only the operator-staged record for this item. Request parameters can
 // select an inventory ID, but cannot supply source URLs, images or manifests.
-async function pending(itemId: unknown) {
+export async function pendingEspresso(itemId: unknown, checkedBucket?: Awaited<ReturnType<typeof portraitStorage>>) {
   if (!creamShopPreview() || typeof itemId !== 'string' || !studioItemPattern.test(itemId)) {
     throw Error('ESPRESSO_PROOF_UNAVAILABLE');
   }
-  const bucket = await portraitStorage();
+  const bucket = checkedBucket ?? await portraitStorage();
   const prefix = `v1/espresso-pending/${itemId}`;
   const { data, error } = await bucket.download(prefix + '/latest.json');
   if (error || !data || data.size > 16_384) throw Error('ESPRESSO_PROOF_UNAVAILABLE');
-  const record: Pending = JSON.parse(await data.text());
-  if (record.itemId !== itemId || typeof record.url !== 'string' ||
+  let record: Pending;
+  try { record = JSON.parse(await data.text()); }
+  catch { throw Error('ESPRESSO_PROOF_UNAVAILABLE'); }
+  if (record?.itemId !== itemId || !watchPhotoUrls([record.url]).length ||
       ![record.sourceSha256, record.maskSha256, record.outputSha256].every(hash => typeof hash === 'string' && photoHashPattern.test(hash)) ||
-      record.width !== 1600 || record.height !== 2000 || ![0, 1, 2, 3].includes(record.quarterTurns) ||
+      ![0, 1, 2, 3].includes(record.quarterTurns) ||
+      !matchesPhotographSettings({ ...record, stylePreset: 'espresso-leather' }, 'espresso-leather', record.quarterTurns) ||
       !(record.sourceScale > 0 && Number.isFinite(record.sourceScale)) ||
-      !Number.isSafeInteger(record.protectedPixelCount) || record.protectedPixelCount < 1) throw Error('ESPRESSO_PROOF_UNAVAILABLE');
+      !Number.isSafeInteger(record.protectedPixelCount) || record.protectedPixelCount < 1 ||
+      record.protectedPixelCount > record.width * record.height) throw Error('ESPRESSO_PROOF_UNAVAILABLE');
   return { bucket, prefix, record };
 }
 
 export async function openEspressoProof(itemId: unknown) {
-  const { bucket, prefix, record } = await pending(itemId);
+  const { bucket, prefix, record } = await pendingEspresso(itemId);
   await assertOperatorProofAvailable(record.itemId, record.outputSha256, bucket);
   const linked = await inventoryStudioSource(itemId, record.url);
   const [source, maskFile] = await Promise.all([
@@ -49,12 +55,13 @@ export async function openEspressoProof(itemId: unknown) {
   return { itemId, url: record.url, prepared, proof, manifest: {
     renderMode: 'source-matched-scene', stylePreset: 'espresso-leather', width, height, quarterTurns, sourceScale,
     sourceSha256, outputSha256, maskSha256: prepared.analysis.maskSha256, protectedPixelCount, protectedRgbVerified: true,
-    productGenerated: false, backgroundGenerated: true, reviewRequired: true,
+    productGenerated: false, reviewRequired: true,
+    ...(record.model === 'mvw-leather-v1' ? { model: record.model, backgroundGenerated: false } : { backgroundGenerated: true }),
   } };
 }
 
 export async function rejectEspressoProof(itemId: unknown, outputSha256: unknown) {
-  const { bucket, prefix, record } = await pending(itemId);
+  const { bucket, prefix, record } = await pendingEspresso(itemId);
   if (record.outputSha256 !== outputSha256) throw Error('ESPRESSO_PROOF_UNAVAILABLE');
   const { error } = await bucket.upload(`${prefix}/rejected/${record.outputSha256}.json`,
     Buffer.from(JSON.stringify({ rejectedAt: new Date().toISOString() })), { contentType: 'application/json', upsert: true });

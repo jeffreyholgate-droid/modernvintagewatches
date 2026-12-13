@@ -2,12 +2,14 @@ import sharp from "sharp";
 import cvModule from "@techstark/opencv-js";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { leatherBackdrop, type LeatherCrop } from "./leather.js";
 import { digest, type LoadedSource } from "./images.js";
 import {
   espressoFrame,
   espressoLayers,
   espressoPrompt,
   espressoWorkingWidth,
+  blendFixedEdge,
   restoreLeatherEdge,
   type EspressoFrame,
 } from "./espresso.js";
@@ -17,6 +19,9 @@ import {
 } from "../../../server/openai-image-client.js";
 
 export type PhotographOptions = {
+  backgroundMode?: "fixed-leather";
+  /** Internal batch framing only. Never accepted from the HTTP request. */
+  reviewedCrop?: LeatherCrop;
   stylePreset?: "oak-study" | "espresso-leather";
   quarterTurns?: number;
   /** Server-selected transport budget. A JSON response carries base64 overhead. */
@@ -32,7 +37,7 @@ export type PhotographManifest = {
   stylePreset: "oak-study" | "espresso-leather";
   quarterTurns?: number;
   productGenerated: false;
-  backgroundGenerated: true;
+  backgroundGenerated: boolean;
   sourceSha256: string;
   maskSha256: string;
   outputSha256: string;
@@ -703,12 +708,29 @@ async function blendAndVerify(
   >,
   pixels: Buffer,
   espresso: boolean,
+  fixed?: { guide: Buffer; whitePaper: boolean },
 ) {
   for (let i = 0; i < canvas.protectedPixels.length; i++) {
     if (pixels[i * 4 + 3] !== 255) throw new Error("AI_RESPONSE_INVALID");
     const a = canvas.blendAlpha[i];
     if (
+      fixed &&
+      a > 0 &&
+      a < 255 &&
+      blendFixedEdge(
+        canvas.sourceRGBA,
+        pixels,
+        canvas.blendAlpha,
+        canvas.width,
+        i,
+        fixed.guide,
+        fixed.whitePaper,
+      )
+    )
+      continue;
+    if (
       espresso &&
+      !fixed &&
       a > 0 &&
       a < 255 &&
       restoreLeatherEdge(
@@ -790,12 +812,99 @@ async function environmentReference(assetPath?: string, espresso = false) {
     .toBuffer();
 }
 
+// This branch has no provider calls or automatic fallback to paid generation.
+async function fixedLeatherPhotograph(
+  source: LoadedSource,
+  mask: Buffer,
+  options: PhotographOptions,
+) {
+  const framing = await espressoFrame(
+    source,
+    mask,
+    options.contactMask,
+    options.quarterTurns,
+    true,
+  );
+  const crop = options.reviewedCrop;
+  if (crop) {
+    const { left, top, width, height } = crop;
+    if (
+      ![left, top, width, height].every(Number.isSafeInteger) ||
+      width < 350 ||
+      width * 5 !== height * 4 ||
+      left >= framing.sourceWidth ||
+      top >= framing.sourceHeight ||
+      left + width <= 0 ||
+      top + height <= 0
+    )
+      throw Error("MASK_NEEDS_REVIEW");
+    Object.assign(framing, { left, top, width, height });
+  }
+  for (const width of options.jsonResponse
+    ? [1600, 1280, 1024, 800]
+    : [1600, 1280, 1024]) {
+    const frame = await espressoLayers(framing, width);
+    const { pixels, ...edge } = await leatherBackdrop(frame);
+    const png = await blendAndVerify(frame, pixels, true, edge);
+    if (png.length > (options.jsonResponse ? 2_950_000 : 4_300_000)) continue;
+    const { height, protectedPixelCount } = frame;
+    const raw = { width, height, channels: 4 as const };
+    const manifest: PhotographManifest = {
+      mode: "source-matched-scene",
+      renderMode: "source-matched-scene",
+      stylePreset: "espresso-leather",
+      quarterTurns: framing.quarterTurns,
+      productGenerated: false,
+      backgroundGenerated: false,
+      model: "mvw-leather-v1",
+      sourceSha256: source.sha256,
+      maskSha256: digest(mask),
+      outputSha256: digest(png),
+      normalizedSourceSha256: digest(
+        await sharp(frame.sourceRGBA, { raw }).png().toBuffer(),
+      ),
+      protectedMaskSha256: digest(frame.protectedPixels),
+      protectedPixelCount,
+      protectedRgbVerified: true,
+      edgeBlend: true,
+      sourceScale: width / framing.width,
+      width,
+      height,
+      reviewRequired: true,
+      alignment: {
+        method: "exact-source-core",
+        accepted: true,
+        featureMatches: 0,
+        inliers: 0,
+        inlierFraction: 0,
+        translationX: 0,
+        translationY: 0,
+        scale: 1,
+        rotationDegrees: 0,
+        residualP90: 0,
+        maximumDisplacement: 0,
+        environmentAligned: false,
+      },
+    };
+    return { png, manifest };
+  }
+  throw Error("EXPORT_TOO_LARGE");
+}
+
 /** Create a new surrounding environment; source restoration is mandatory afterward. */
 export async function photographWatch(
   source: LoadedSource,
   mask: Buffer,
   options: PhotographOptions = {},
 ) {
+  if (options.backgroundMode !== undefined) {
+    if (
+      options.backgroundMode !== "fixed-leather" ||
+      options.stylePreset !== "espresso-leather"
+    )
+      throw Error("INVALID_PHOTOGRAPH_STYLE");
+    return fixedLeatherPhotograph(source, mask, options);
+  }
   const canvas = await preparePhotographCanvas(source, mask, options);
   const espresso = options.stylePreset === "espresso-leather";
   const reference = await environmentReference(

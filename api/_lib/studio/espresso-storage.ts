@@ -3,6 +3,21 @@ import { getSupabase } from '../db.js';
 
 export const espressoPath = (itemId: string, hash: string) => `${itemId}/${hash}.webp`;
 
+/** A preview can review proofs before its separate cover release migration. */
+export async function espressoReleaseReady() {
+  try {
+    const db = getSupabase();
+    if (!db) return false;
+    const [column] = await Promise.all([
+      db.from('items').select('espresso_preview_cover', { head: true }).limit(1),
+      espressoStorage(),
+    ]);
+    return !column.error;
+  } catch {
+    return false;
+  }
+}
+
 export async function espressoStorage() {
   const storage = getSupabase()?.storage;
   if (!storage) throw Error('STUDIO_STORAGE_UNAVAILABLE');

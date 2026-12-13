@@ -1,5 +1,15 @@
 export type PortraitStatus = 'ready' | 'selected' | 'needs-source' | 'source-changed';
 
+export interface CoverProof {
+  itemId: string;
+  title: string;
+  sourceUrl: string | null;
+  creamUrl: string | null;
+  proofUrl: string | null;
+  qualityNote: string | null;
+  status: 'ready' | 'held' | 'source-changed' | 'rejected';
+}
+
 export interface MattePortrait {
   itemId: string;
   title: string;

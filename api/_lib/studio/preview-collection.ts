@@ -15,12 +15,18 @@ export function readCoverRelease(value: unknown): Map<string, Cover> {
   if (release?.version !== 1 || !Array.isArray(release.records)) throw Error('Invalid preview cover release');
   const covers = new Map<string, Cover>();
   for (const row of release.records) {
-    if (!row || !studioItemPattern.test(row.itemId) || covers.has(row.itemId) ||
+    if (!row || typeof row.itemId !== 'string' || !studioItemPattern.test(row.itemId) || covers.has(row.itemId) ||
         typeof row.outputSha256 !== 'string' || !photoHashPattern.test(row.outputSha256) ||
         !watchPhotoUrls([row.sourceUrl]).length) throw Error('Invalid preview cover record');
     covers.set(row.itemId, row);
   }
   return covers;
+}
+
+export async function loadCoverRelease(bucket: Awaited<ReturnType<typeof portraitStorage>>) {
+  const release = await bucket.download('v1/storefront.json');
+  if (release.error || !release.data || release.data.size > 1_000_000) throw Error('Preview release unavailable');
+  return readCoverRelease(JSON.parse(await release.data.text()));
 }
 
 export function selectShopCovers(items: AppStateItem[], covers: Map<string, Cover>) {
@@ -45,9 +51,7 @@ export function selectShopCovers(items: AppStateItem[], covers: Map<string, Cove
 export async function previewShopItems(items: AppStateItem[]): Promise<AppStateItem[]> {
   if (!creamShopPreview()) throw Error('Preview storefront unavailable');
   const bucket = await portraitStorage();
-  const release = await bucket.download('v1/storefront.json');
-  if (release.error || !release.data || release.data.size > 1_000_000) throw Error('Preview release unavailable');
-  const selected = selectShopCovers(items, readCoverRelease(JSON.parse(await release.data.text())));
+  const selected = selectShopCovers(items, await loadCoverRelease(bucket));
   const creamPaths = selected.filter(row => row.path && !row.espresso).map(row => row.path);
   const espressoPaths = selected.filter(row => row.espresso).map(row => row.path);
   const urls = new Map<string, string>();
