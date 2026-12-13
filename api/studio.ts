@@ -142,6 +142,7 @@ export default async function handler(req: any, res: any) {
       presets: studioPresets,
       aiConfigured: openAIConfigured(),
       fixedLeather: true,
+      fixedSquare: true,
       espressoReleaseReady: creamShopPreview() && await espressoReleaseReady(),
       aiProvider: "openai",
       textModel: process.env.OPENAI_STUDIO_ANALYSIS_MODEL || openAITextModel(),
@@ -226,6 +227,7 @@ export default async function handler(req: any, res: any) {
         ? await photographWatch(source, mask, {
             stylePreset: input.stylePreset ?? "oak-study",
             backgroundMode: input.backgroundMode,
+            square: input.square,
             quarterTurns: input.quarterTurns,
             jsonResponse: input.responseFormat !== "png",
             referenceAssetPath: "public/studio/study-atmosphere-approved.jpg",

@@ -72,9 +72,10 @@ export async function previewShopItems(items: AppStateItem[]): Promise<AppStateI
     if (!cover) return visible;
     const imageUrl = urls.get(path);
     if (!imageUrl) throw Error('Preview cover unavailable');
-    if (espresso) return { ...visible, photoReview: null, imageUrls: watchPhotoUrls(item.imageUrls),
-      espressoCover: { sourceUrl: cover.sourceUrl, imageUrl } };
+    // Approval covers just this portrait and its source. The seller album may
+    // include documents, identifiers or other photographs awaiting review.
+    const portrait = { sourceUrl: cover.sourceUrl, imageUrl };
     return { ...visible, photoReview: null, imageUrls: [cover.sourceUrl],
-      creamCover: { sourceUrl: cover.sourceUrl, imageUrl } };
+      ...(espresso ? { espressoCover: portrait } : { creamCover: portrait }) };
   });
 }

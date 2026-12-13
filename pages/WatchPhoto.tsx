@@ -9,6 +9,7 @@ export function WatchPhoto({ photo, alt, eager = false, originalView = false, on
   onReady?: (ready: boolean) => void;
 }) {
   const [failedUrl, setFailedUrl] = useState<string>();
+  const [squareUrl, setSquareUrl] = useState<string>();
   const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const mask = originalView ? undefined : photo?.mask;
   const studio = mask && studioPlacement(mask);
@@ -17,7 +18,8 @@ export function WatchPhoto({ photo, alt, eager = false, originalView = false, on
   const espresso = !originalView && photo?.espressoUrl;
   const url = espresso || cream || (oak ? oakPhotoPath(oak) : photo?.url);
   const shadowId = `${clipId}-shadow`;
-  return <div className={`watch-photo-frame${studio ? ' watch-photo-studio' : ''}${oak ? ' watch-photo-oak' : ''}${photo?.creamUrl ? ' watch-photo-cream' : ''}${photo?.espressoUrl ? ' watch-photo-espresso' : ''}${originalView ? ' watch-photo-original' : ''}`}>
+  return <div style={espresso && squareUrl === espresso ? { aspectRatio: '1' } : undefined}
+    className={`watch-photo-frame${studio ? ' watch-photo-studio' : ''}${oak ? ' watch-photo-oak' : ''}${photo?.creamUrl ? ' watch-photo-cream' : ''}${photo?.espressoUrl ? ' watch-photo-espresso' : ''}${originalView ? ' watch-photo-original' : ''}`}>
     {photo && url && failedUrl !== url ?
       mask && studio ? <svg className="watch-photo-cutout" viewBox={studio.viewBox}
         role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={!alt}>
@@ -35,7 +37,11 @@ export function WatchPhoto({ photo, alt, eager = false, originalView = false, on
         onError={() => { setFailedUrl(url); onReady?.(false); }} />
       </svg> : <img src={url} alt={alt} data-tone={photo.tone}
         loading={eager ? 'eager' : 'lazy'} decoding="async"
-        onLoad={() => onReady?.(true)}
+        onLoad={event => {
+          const image = event.currentTarget;
+          if (espresso && image.naturalWidth === image.naturalHeight) setSquareUrl(espresso);
+          onReady?.(true);
+        }}
         onError={() => { setFailedUrl(url); onReady?.(false); }} />
       : <p className="px-2 text-center text-xs text-muted">Photo unavailable</p>}
   </div>;

@@ -25,6 +25,7 @@ export async function espressoFrame(
   contactMask: Buffer | undefined,
   turns = 0,
   fixed = false,
+  square = false,
 ): Promise<EspressoFrame> {
   if (!Number.isInteger(turns) || turns < 0 || turns > 3)
     throw Error("INVALID_PHOTOGRAPH_ORIENTATION");
@@ -82,15 +83,49 @@ export async function espressoFrame(
   )
     throw Error("SOURCE_TOO_SMALL_FOR_HERO");
   // A broad crown or a wide bracelet stays inside the frame even when width limits the 83% height target.
+  const rows = square ? 4 : 5;
   let unit = Math.ceil(
-    Math.max(subjectHeight / (5 * 0.83), subjectWidth / (4 * 0.94)),
+    Math.max(
+      subjectHeight / (rows * 0.83),
+      subjectWidth / (4 * (square ? 0.7 : fixed ? 0.76 : 0.94)),
+    ),
   );
+  let centreY = (top + bottom + 1) / 2;
+  // Long, open bracelets otherwise produce tiny dials beside a rolled watch.
+  // Find a wide central case with narrower links above and below it. Trim
+  // only if the whole band of wide rows, plus a safety margin, fits.
+  if (fixed && square && subjectHeight > subjectWidth * 1.55) {
+    let firstWide = bottom,
+      lastWide = top;
+    for (let y = top; y <= bottom; y++) {
+      let rowLeft = left,
+        rowRight = right;
+      while (rowLeft < rowRight && data[y * info.width + rowLeft] <= 127)
+        rowLeft++;
+      while (rowRight > rowLeft && data[y * info.width + rowRight] <= 127)
+        rowRight--;
+      if (rowRight - rowLeft + 1 < subjectWidth * 0.66) continue;
+      firstWide = Math.min(firstWide, y);
+      lastWide = Math.max(lastWide, y);
+    }
+    const half = Math.ceil(subjectWidth / 2.8) * 2;
+    const mid = (firstWide + lastWide + 1) / 2;
+    if (
+      lastWide > firstWide &&
+      lastWide - firstWide < half * 1.84 &&
+      mid - half > top + 3 &&
+      mid + half < bottom - 3
+    ) {
+      centreY = mid;
+      unit = half / 2;
+    }
+  }
   // Where the source cuts off the bracelet it must exit the frame. Extending
   // the leather past the crop would leave a straight edge suspended in air.
   if (fixed) {
     if (left < 2 || right >= info.width - 2) throw Error("MASK_NEEDS_REVIEW");
     if (top < 2 || bottom >= info.height - 2) {
-      unit = Math.min(unit, Math.floor((subjectHeight - 4) / 5));
+      unit = Math.min(unit, Math.floor((subjectHeight - 4) / rows));
       if (subjectWidth > unit * 4 * 0.96) throw Error("MASK_NEEDS_REVIEW");
     }
   }
@@ -101,9 +136,9 @@ export async function espressoFrame(
     sourceWidth: info.width,
     sourceHeight: info.height,
     width: unit * 4,
-    height: unit * 5,
+    height: unit * rows,
     left: Math.round((left + right + 1 - unit * 4) / 2),
-    top: Math.round((top + bottom + 1 - unit * 5) / 2),
+    top: Math.round(centreY - (unit * rows) / 2),
     quarterTurns: turns,
   };
 }
@@ -111,7 +146,7 @@ export async function espressoFrame(
 /** Crop only source pixels intersecting the frame, then resize at bounded output dimensions.
  * Product, matte and optional contact patch share the exact same source-to-portrait transform. */
 export async function espressoLayers(frame: EspressoFrame, width: number) {
-  const height = (width * 5) / 4;
+  const height = frame.height === frame.width ? width : (width * 5) / 4;
   const left = Math.max(frame.left, 0),
     top = Math.max(frame.top, 0);
   const right = Math.min(frame.left + frame.width, frame.sourceWidth);
@@ -244,6 +279,10 @@ export function blendFixedEdge(
   const a = matte[i] / 255;
   const coverage = (0.28 * matte[i] + 0.72 * guide[i]) / 255;
   const ridge = 0.08 + 0.32 * (1 - a);
+  // Use one confidence for RGB. Rejecting channels independently produces
+  // isolated green or purple specks along shiny links and dark straps.
+  let trust = outside === -1 && !whitePaper ? 0 : 1;
+  const delta = [0, 0, 0];
   for (let c = 0; c < 3; c++) {
     const p = 4 * i + c;
     const prior = linear[source[4 * inside + c]];
@@ -254,14 +293,13 @@ export function blendFixedEdge(
         : linear[source[4 * outside + c]];
     const measured = linear[source[p]] - (1 - a) * background;
     const estimate = (a * measured + ridge * prior) / (a * a + ridge);
-    const trust =
-      estimate < 0 || estimate > 1
-        ? 0
-        : Math.max(0, 1 - Math.abs(estimate - prior) * 3);
-    const foreground =
-      outside === -1 && !whitePaper
-        ? prior
-        : Math.max(0, Math.min(1, prior + (estimate - prior) * trust));
+    delta[c] = estimate - prior;
+    if (estimate < 0 || estimate > 1) trust = 0;
+    else trust = Math.min(trust, Math.max(0, 1 - Math.abs(delta[c]) * 3));
+  }
+  for (let c = 0; c < 3; c++) {
+    const p = 4 * i + c;
+    const foreground = linear[source[4 * inside + c]] + delta[c] * trust;
     plate[p] = encode(
       coverage * foreground + (1 - coverage) * linear[plate[p]],
     );

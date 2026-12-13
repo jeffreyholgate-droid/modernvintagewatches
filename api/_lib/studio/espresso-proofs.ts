@@ -1,5 +1,5 @@
 import type { CoverProof } from '../../../lib/matte-portraits.js';
-import { watchPhotoUrls } from '../../../lib/watch-photos.js';
+import { photoHashPattern, watchPhotoUrls } from '../../../lib/watch-photos.js';
 import { Category, PublishState } from '../../../types.js';
 import { listItems, type AppStateItem } from '../db.js';
 import { json } from '../respond.js';
@@ -10,7 +10,17 @@ import { portraitStorage } from './portraits.js';
 import { creamShopPreview, loadCoverRelease } from './preview-collection.js';
 
 type Bucket = Awaited<ReturnType<typeof portraitStorage>>;
-type Selection = { proof: CoverProof; creamPath?: string; masterPath?: string };
+type Selection = { proof: CoverProof; creamPath?: string; masterPath?: string; previousPath?: string };
+
+async function unrejected(itemId: string, hash: string, bucket: Bucket) {
+  try {
+    await assertOperatorProofAvailable(itemId, hash, bucket);
+    return true;
+  } catch (error) {
+    if (error.message !== 'ESPRESSO_PROOF_UNAVAILABLE') throw error;
+    return false;
+  }
+}
 
 async function selectProof(item: AppStateItem, cover: { sourceUrl: string; outputSha256: string },
   bucket: Bucket): Promise<Selection> {
@@ -34,16 +44,21 @@ async function selectProof(item: AppStateItem, cover: { sourceUrl: string; outpu
   const { record } = pending;
   if (!sources.includes(record.url)) return { proof, creamPath };
   proof.sourceUrl = record.url;
-  try {
-    await assertOperatorProofAvailable(item.id, record.outputSha256, bucket);
-  } catch (error) {
-    if (error.message !== 'ESPRESSO_PROOF_UNAVAILABLE') throw error;
+  if (!await unrejected(item.id, record.outputSha256, bucket)) {
     proof.status = 'rejected';
     return { proof, creamPath };
   }
   proof.status = 'ready';
+  if (record.model === 'mvw-leather-v2' && record.width === record.height) proof.square = true;
+  if (record.qualityHold === true) proof.qualityHold = true;
   proof.qualityNote = typeof record.qualityNote === 'string' ? record.qualityNote.trim().slice(0, 500) || null : null;
-  return { proof, creamPath, masterPath: `${item.id}/${record.outputSha256}.png` };
+  const selection: Selection = { proof, creamPath, masterPath: `${item.id}/${record.outputSha256}.png` };
+  // The previous photograph is a separate private object. Its own rejection
+  // marker is authoritative even when the new proof is available.
+  const previous = record.previousSha256;
+  if (typeof previous === 'string' && photoHashPattern.test(previous) && previous !== record.outputSha256 &&
+      await unrejected(item.id, previous, bucket)) selection.previousPath = `${item.id}/${previous}.png`;
+  return selection;
 }
 
 // Credentials and object paths never come from the request. A signed URL is
@@ -71,10 +86,12 @@ export async function serveEspressoProofs(req: any, res: any) {
     const selections = await Promise.all(eligible.map(item => selectProof(item, covers.get(item.id)!, bucket)));
     const [cream, espresso] = await Promise.all([
       sign(bucket, selections.flatMap(row => row.creamPath ? [row.creamPath] : [])),
-      sign(masters, selections.flatMap(row => row.masterPath ? [row.masterPath] : [])),
+      sign(masters, selections.flatMap(row => [row.masterPath, row.previousPath].filter((path): path is string => !!path))),
     ]);
-    const proofs = selections.map(({ proof, creamPath, masterPath }) => {
+    const proofs = selections.map(({ proof, creamPath, masterPath, previousPath }) => {
       if (creamPath) proof.creamUrl = cream.get(creamPath) ?? null;
+      const previousUrl = previousPath && espresso.get(previousPath);
+      if (previousUrl) proof.previousUrl = previousUrl;
       if (masterPath) {
         proof.proofUrl = espresso.get(masterPath) ?? null;
         if (!proof.proofUrl) {

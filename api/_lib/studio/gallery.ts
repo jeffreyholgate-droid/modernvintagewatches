@@ -43,30 +43,34 @@ export async function stageOakPhoto(itemId: string, url: string, png: Buffer, ma
   });
   if (error) throw new Error('STUDIO_STORAGE_UNAVAILABLE');
   return signStudioProof({ itemId, url, sourceSha256: manifest.sourceSha256, outputSha256: manifest.outputSha256,
+    ...(manifest.model === 'mvw-leather-v2' ? { model: manifest.model, width: manifest.width, height: manifest.height } : {}),
     ...(manifest.stylePreset === 'espresso-leather' ? { stylePreset: 'espresso-leather' as const } : {}) });
 }
 
 async function readProof(proof: unknown) {
   if (typeof proof !== 'string' || proof.length > 6_000) throw new Error('STUDIO_REVIEW_EXPIRED');
-  const { itemId, url, sourceSha256, outputSha256, stylePreset, operatorStaged } = await verifyStudioProof(proof);
+  const { itemId, url, sourceSha256, outputSha256, stylePreset, operatorStaged, qualityHold,
+    model, width, height } = await verifyStudioProof(proof);
   if (typeof sourceSha256 !== 'string' || !photoHashPattern.test(sourceSha256) ||
       typeof outputSha256 !== 'string' || !photoHashPattern.test(outputSha256) ||
       (stylePreset !== undefined && stylePreset !== 'espresso-leather') ||
+      (qualityHold !== undefined && (qualityHold !== true || operatorStaged !== true)) ||
       (operatorStaged !== undefined && (operatorStaged !== true || stylePreset !== 'espresso-leather'))) {
     throw new Error('STUDIO_REVIEW_EXPIRED');
   }
   const linked = await inventoryStudioSource(itemId, url);
   if (operatorStaged) await assertOperatorProofAvailable(linked.item.id, outputSha256);
-  return { linked, sourceSha256, outputSha256, stylePreset, operatorStaged };
+  return { linked, sourceSha256, outputSha256, stylePreset, operatorStaged, qualityHold, model, width, height };
 }
 
 export async function approveStudioPhoto(proof: unknown): Promise<{ previewApproval?: string }> {
-  const { linked, sourceSha256, outputSha256, stylePreset, operatorStaged } = await readProof(proof);
+  const { linked, sourceSha256, outputSha256, stylePreset, operatorStaged, qualityHold, model, width, height } = await readProof(proof);
+  if (qualityHold) throw Error('REVIEW_REQUIRED');
   if (stylePreset === 'espresso-leather') {
     if (!creamShopPreview()) throw Error('INVALID_STUDIO_LISTING');
     if ((await loadSource(linked.source)).sha256 !== sourceSha256) throw Error('SOURCE_CHANGED');
     const master = await readOakPhoto(linked.item.id, outputSha256);
-    const web = await catalogueWebp(master);
+    const web = await catalogueWebp(master, model === 'mvw-leather-v2' && width === height && typeof width === 'number');
     const webSha256 = digest(web);
     const bucket = await espressoStorage();
     const { error } = await bucket.upload(espressoPath(linked.item.id, webSha256), web, {
@@ -93,7 +97,8 @@ export async function approveStudioPhoto(proof: unknown): Promise<{ previewAppro
 export async function releaseEspressoCover(approval: unknown) {
   if (!creamShopPreview()) throw Error('INVALID_STUDIO_LISTING');
   if (typeof approval !== 'string' || approval.length > 6000) throw Error('STUDIO_REVIEW_EXPIRED');
-  const { itemId, url, sourceSha256, outputSha256, webSha256, previousWebSha256, stylePreset, operatorStaged } = await verifyEspressoApproval(approval);
+  const { itemId, url, sourceSha256, outputSha256, webSha256, previousWebSha256, stylePreset, operatorStaged, qualityHold } = await verifyEspressoApproval(approval);
+  if (qualityHold) throw Error('REVIEW_REQUIRED');
   if (stylePreset !== 'espresso-leather' || typeof sourceSha256 !== 'string' || !photoHashPattern.test(sourceSha256) ||
       typeof outputSha256 !== 'string' || !photoHashPattern.test(outputSha256) ||
       typeof webSha256 !== 'string' || !photoHashPattern.test(webSha256) ||
@@ -138,10 +143,12 @@ async function readOakPhoto(itemId: string, hash: string) {
 }
 
 export async function resumeOakPhoto(proof: unknown) {
-  const { linked, sourceSha256, outputSha256, stylePreset, operatorStaged } = await readProof(proof);
+  const { linked, sourceSha256, outputSha256, stylePreset, operatorStaged, qualityHold, model, width, height } = await readProof(proof);
   if ((await loadSource(linked.source)).sha256 !== sourceSha256) throw new Error('SOURCE_CHANGED');
   const png = await readOakPhoto(linked.item.id, outputSha256);
   return { png, manifest: { itemId: linked.item.id, url: linked.url, sourceSha256, outputSha256,
+    ...(qualityHold ? { qualityHold: true } : {}),
+    ...(model === 'mvw-leather-v2' || model === 'mvw-leather-v1' ? { model, width, height } : {}),
     ...(stylePreset ? { stylePreset } : {}), ...(operatorStaged ? { operatorStaged: true } : {}) } };
 }
 

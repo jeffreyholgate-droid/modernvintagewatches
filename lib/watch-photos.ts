@@ -128,9 +128,11 @@ export function storefrontPhotos(item?: {
   imageUrls: string[]; photoReview?: WatchPhoto[] | null; creamCover?: StudioCover; espressoCover?: StudioCover;
 }): DisplayPhoto[] {
   const espresso = item?.espressoCover;
-  if (espresso && item?.imageUrls.includes(espresso.sourceUrl)) {
-    const originals = displayWatchPhotos(item.imageUrls, null);
-    return [{ url: espresso.sourceUrl, espressoUrl: espresso.imageUrl, tone: 'original' }, ...originals];
+  if (espresso) {
+    // The product page toggles between this portrait and the bound original.
+    // Ignore extra photos even if an older preview response still includes them.
+    if (!item?.imageUrls.includes(espresso.sourceUrl)) return [];
+    return [{ url: espresso.sourceUrl, espressoUrl: espresso.imageUrl, tone: 'original' }];
   }
   const cover = item?.creamCover;
   if (cover && item?.imageUrls.includes(cover.sourceUrl)) {

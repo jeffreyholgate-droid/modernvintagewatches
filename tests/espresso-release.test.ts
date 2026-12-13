@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { signAdminToken, signStudioProof } from '../api/_lib/auth.js';
 import studio from '../api/studio.js';
+import collection from '../api/items.js';
+import product from '../api/item/[id].js';
 import { approveStudioPhoto, releaseEspressoCover, resumeOakPhoto } from '../api/_lib/studio/gallery.js';
 import { catalogueWebp } from '../api/_lib/studio/espresso-storage.js';
 import { previewShopItems, selectShopCovers } from '../api/_lib/studio/preview-collection.js';
@@ -82,6 +84,15 @@ test('a reviewed espresso master yields a private WebP, with a separate guarded 
   assert.deepEqual([meta.width, meta.height, meta.format], [800, 1000, 'webp']);
   assert.equal(updates,0);
   assert.equal(markerReads,0);
+  const inspection = await signStudioProof({ itemId, url, sourceSha256:digest(source), outputSha256,
+    stylePreset: 'espresso-leather', operatorStaged:true, qualityHold:true, model:'mvw-leather-v2',
+    width:1024, height:1280 });
+  const resumed = await resumeOakPhoto(inspection);
+  assert.equal(resumed.manifest.qualityHold, true);
+  assert.equal(resumed.manifest.model, 'mvw-leather-v2');
+  assert.equal(resumed.manifest.height, 1280);
+  await assert.rejects(approveStudioPhoto(inspection), /REVIEW_REQUIRED/);
+  assert.equal(updates,0);
   // A different admin tab rejected the operator sample after its approval.
   const staged = await signStudioProof({itemId,url,sourceSha256:digest(source),outputSha256,
     stylePreset:'espresso-leather',operatorStaged:true});
@@ -113,12 +124,66 @@ test('a reviewed espresso master yields a private WebP, with a separate guarded 
   const signed = visible.espressoCover?.imageUrl;
   assert.ok(signed?.includes('/'+selected.path+'?token=fixture'));
   assert.equal(visible.espressoRelease,undefined);
-  assert.deepEqual(visible.imageUrls, [url,detail]);
+  assert.deepEqual(visible.imageUrls, [url]);
   const gallery = storefrontPhotos(visible);
-  assert.deepEqual(gallery.map(photo=>photo.espressoUrl ?? photo.url),[signed,url,detail]);
+  assert.deepEqual(gallery, [{url, espressoUrl:signed, tone:'original'}]);
   release = { ...item.espressoRelease, webSha256: 'b'.repeat(64) };
   await assert.rejects(releaseEspressoCover(previewApproval), /LISTING_CHANGED/);
   assert.equal(updates,1);
+});
+
+test('Espresso preview collection and item endpoints expose only the released portrait and its original', async t => {
+  const env = { VERCEL_ENV:'preview', MVW_CREAM_STOREFRONT:'1', SUPABASE_URL:'https://studio-preview.example',
+    SUPABASE_SERVICE_ROLE_KEY:'test-service', ADMIN_JWT_SECRET:'test-signing-key' };
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env,env);
+  t.after(() => { for (const [key,value] of Object.entries(previous)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  } });
+  const id = 'bdae6777-7aff-4187-ab2b-cb4120f4b55f';
+  const sourceUrl = 'https://i.ebayimg.com/images/g/selected/s-l1600.jpg';
+  const documentUrl = 'https://i.ebayimg.com/images/g/private-paperwork/s-l1600.jpg';
+  const imageUrls = [documentUrl, sourceUrl];
+  const release = { sourceUrl, webSha256: 'a'.repeat(64), sourceSha256: 'b'.repeat(64), masterSha256: 'c'.repeat(64) };
+  const row = { id, category:'WATCH', status:'ACTIVE', publish_state:'DRAFT',
+    first_seen_at:'2026-12-05T12:00:00Z', last_seen_at:'2026-12-05T12:30:00Z',
+    title_boutique:'Watch', description:'Condition', price_gbp:500, shipping_gbp:0,
+    image_urls:imageUrls, photo_review:imageUrls.map(url => ({url,tone:'original'})), espresso_preview_cover:release };
+  t.mock.method(globalThis,'fetch',async (input:string, init:RequestInit) => {
+    const address = new URL(input);
+    assert.equal(address.origin, env.SUPABASE_URL);
+    if (address.pathname === '/rest/v1/items') return Response.json(address.searchParams.has('id') ? row : [row]);
+    if (address.pathname === '/rest/v1/settings') return Response.json({data:null});
+    if (address.pathname.includes('/bucket/')) return Response.json({public:false});
+    if (address.pathname.endsWith('/v1/storefront.json')) return Response.json({version:1,records:[]});
+    if (address.pathname === '/storage/v1/object/sign/mvw-espresso-covers') {
+      const {paths} = JSON.parse(String(init.body));
+      assert.deepEqual(paths,[id+'/'+release.webSha256+'.webp']);
+      return Response.json([{path:paths[0], signedURL:'/object/sign/mvw-espresso-covers/'+paths[0]+'?token=fixture',error:null}]);
+    }
+    throw Error('Unexpected fixture request '+address.pathname);
+  });
+  for (const handler of [collection,product]) {
+    const read = async (token?:string) => {
+      const res = {statusCode:0,body:'',setHeader() {},end(body:string){ this.body=body; }};
+      await handler({method:'GET',query:{id},headers:token ? {authorization:'Bearer '+token} : {}},res);
+      assert.equal(res.statusCode,200);
+      const payload = JSON.parse(res.body);
+      return payload.item ?? payload.items[0];
+    };
+    const visible = await read();
+    assert.deepEqual(visible.imageUrls,[sourceUrl]);
+    assert.equal(visible.espressoCover.sourceUrl,sourceUrl);
+    assert.equal(visible.photoReview,null);
+    assert.ok(!JSON.stringify(visible).includes(documentUrl));
+    const gallery = [{url:sourceUrl,tone:'original',espressoUrl:visible.espressoCover.imageUrl}];
+    assert.deepEqual(storefrontPhotos(visible),gallery);
+    assert.deepEqual(storefrontPhotos({...visible,imageUrls}),gallery);
+    assert.deepEqual(storefrontPhotos({...visible,imageUrls:[documentUrl]}),[]);
+    const admin = await read(await signAdminToken({role:'admin'}));
+    assert.deepEqual(admin.imageUrls,imageUrls);
+    assert.equal(admin.photoReview[0].url,documentUrl);
+  }
 });
 
 test('preview release requires an authenticated admin and a separate explicit confirmation', async t => {
@@ -140,9 +205,16 @@ test('preview release requires an authenticated admin and a separate explicit co
   assert.equal(JSON.parse(res.body).error,'REVIEW_REQUIRED');
 });
 
-test('website export accepts a portrait master and rejects a square or undersized input', async () => {
+test('square export requires a matching format and a supported master resolution', async () => {
+  const square = await sharp({create:{width:1600,height:1600,channels:3,background:'#291704'}}).png().toBuffer();
+  await assert.rejects(catalogueWebp(square), /INVALID_FORMAT/);
+  const web = await sharp(await catalogueWebp(square, true)).metadata();
+  assert.deepEqual([web.width, web.height, web.format], [800, 800, 'webp']);
+  const portrait = await sharp({create:{width:1600,height:2000,channels:3,background:'#291704'}}).png().toBuffer();
+  await assert.rejects(catalogueWebp(portrait, true), /INVALID_FORMAT/);
   for (const [width,height] of [[800,800],[400,500]]) {
     const master = await sharp({create:{width,height,channels:3,background:'white'}}).png().toBuffer();
     await assert.rejects(catalogueWebp(master), /INVALID_FORMAT/);
+    await assert.rejects(catalogueWebp(master, true), /INVALID_FORMAT/);
   }
 });

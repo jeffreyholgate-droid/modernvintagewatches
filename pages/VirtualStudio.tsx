@@ -20,10 +20,14 @@ import "./virtual-studio.css";
 type Rendered = { imageDataUrl: string; manifest: Record<string, any> };
 type Exported = Rendered & { webUrl?: string };
 type StudioMode = "photograph" | "manual";
-type StudioConfig = { aiConfigured: boolean; fixedLeather?: boolean; espressoReleaseReady?: boolean };
+type StudioConfig = { aiConfigured: boolean; fixedLeather?: boolean; fixedSquare?: boolean; espressoReleaseReady?: boolean };
 
 function isFixedBackdrop(manifest: Rendered["manifest"]) {
-  return manifest.model === "mvw-leather-v1" || manifest.operatorStaged === true;
+  return manifest.model === "mvw-leather-v1" || manifest.model === "mvw-leather-v2" || manifest.operatorStaged === true;
+}
+
+function isSquareProof(manifest: Rendered["manifest"]) {
+  return manifest.stylePreset === "espresso-leather" && manifest.width > 0 && manifest.width === manifest.height;
 }
 
 const errors: Record<string, string> = {
@@ -114,14 +118,14 @@ function readFile(f: Blob): Promise<string> {
   });
 }
 
-async function webPortrait(master: string): Promise<string> {
+async function webCover(master: string, height: 800 | 1000): Promise<string> {
   const image = new Image();
   image.src = master;
   await image.decode();
-  if (image.naturalWidth * 5 !== image.naturalHeight * 4) throw new Error("AI_SCENE_INVALID");
+  if (image.naturalWidth * height !== image.naturalHeight * 800) throw new Error("AI_SCENE_INVALID");
   const canvas = document.createElement("canvas");
   canvas.width = 800;
-  canvas.height = 1000;
+  canvas.height = height;
   const context = canvas.getContext("2d", { alpha: false });
   if (!context) throw new Error("WEBP_EXPORT_FAILED");
   context.imageSmoothingQuality = "high";
@@ -143,6 +147,7 @@ export default function VirtualStudio() {
     [mode, setMode] = useState<StudioMode>("photograph"),
     [style, setStyle] = useState<PhotographStyle>("espresso-leather"),
     [useOpenAIBackdrop, setUseOpenAIBackdrop] = useState(false),
+    [square, setSquare] = useState(false),
     [turns, setTurns] = useState<QuarterTurns>(0),
     [photographResult, setPhotographResult] = useState<Rendered | null>(null),
     [listingPhoto, setListingPhoto] = useState<{ itemId: string; url: string } | null>(null),
@@ -170,20 +175,26 @@ export default function VirtualStudio() {
     pendingPhoto = photos.findIndex(url => !item?.oakPhotoReview?.some(photo => photo.url === url));
   const espresso = mode === "photograph" && style === "espresso-leather",
     fixedLeather = espresso && !useOpenAIBackdrop,
+    fixedSquare = fixedLeather && square,
+    webHeight = fixedSquare ? 800 : 1000,
+    qualityHold = photographResult?.manifest.qualityHold === true,
+    controlsDisabled = !!busy || qualityHold,
     // Older servers ignore backgroundMode and could charge for a fixed proof.
-    canPhotograph = fixedLeather ? config?.fixedLeather === true : config?.aiConfigured === true,
+    canPhotograph = fixedLeather
+      ? config?.fixedLeather === true && (!fixedSquare || config.fixedSquare === true)
+      : config?.aiConfigured === true,
     listingStorageUnavailable = espresso && config?.espressoReleaseReady === false,
     styleName = style === "espresso-leather" ? "Espresso leather" : "Oak Study",
     activeResult = mode === "photograph" ? photographResult : rendered,
-    current =
-      mode === "photograph"
+    current = !qualityHold && (mode === "photograph"
         ? !!photographResult &&
           photographResult.manifest.sourceSha256 ===
             prepared?.analysis.sourceSha256 &&
           photographResult.manifest.maskSha256 === prepared?.analysis.maskSha256 &&
           isFixedBackdrop(photographResult.manifest) === fixedLeather &&
+          isSquareProof(photographResult.manifest) === fixedSquare &&
           matchesPhotographSettings(photographResult.manifest, style, turns)
-        : !!rendered && renderKey === JSON.stringify(recipe),
+        : !!rendered && renderKey === JSON.stringify(recipe)),
     exportName =
       mode === "photograph"
         ? espresso ? "MVW-Espresso-Leather" : "MVW-Oak-Study-photograph"
@@ -231,6 +242,7 @@ export default function VirtualStudio() {
           setMode("photograph");
           setStyle("espresso-leather");
           setTurns(manifest.quarterTurns);
+          setSquare(isSquareProof(manifest));
           setPrepared(staged.prepared);
           setRecipe(parseRecipe(staged.prepared.recipe));
           setPhotographResult({ imageDataUrl: restored.imageDataUrl, manifest });
@@ -264,6 +276,7 @@ export default function VirtualStudio() {
     setOperatorProofHash("");
     setTurns(0);
     setUseOpenAIBackdrop(false);
+    setSquare(false);
     setSavedPreview("");
     setSavedNotice("");
     setPrepared(null);
@@ -330,7 +343,7 @@ export default function VirtualStudio() {
     }
   }
   async function prepare(maskDataUrl?: string) {
-    if (!source || busy) return;
+    if (!source || controlsDisabled) return;
     if (!maskDataUrl && !window.confirm(
       "If this photograph has no transparency, automatic masking uses paid OpenAI analysis. Continue?",
     )) return;
@@ -405,6 +418,7 @@ export default function VirtualStudio() {
       setStyle(sessionStyle);
       setTurns(sessionTurns);
       setUseOpenAIBackdrop(sessionStyle === "espresso-leather" && !!result && !isFixedBackdrop(result.manifest));
+      setSquare(result ? isSquareProof(result.manifest) : sessionStyle === "espresso-leather" && v.square === true);
       setPhotographResult(result);
       setCompare(!!result && sessionStyle === "espresso-leather");
       if (linked) {
@@ -412,11 +426,12 @@ export default function VirtualStudio() {
         if (result?.manifest.operatorStaged === true) setOperatorProofHash(result.manifest.outputSha256);
       }
       if (resumeError) setError(resumeError);
-      setMode(v.mode === "manual" || v.mode === undefined ? "manual" : "photograph");
+      const manualSession = v.mode === "manual" || (v.mode === undefined && !result);
+      setMode(manualSession && !result?.manifest.qualityHold ? "manual" : "photograph");
     });
   }
   async function photograph() {
-    if (!source || !prepared || busy || !canPhotograph) return;
+    if (!source || !prepared || controlsDisabled || !canPhotograph) return;
     if (!fixedLeather && !window.confirm("Create this proof using one paid OpenAI image edit?")) return;
     setExportReady(null);
     setReviewed(false);
@@ -425,6 +440,7 @@ export default function VirtualStudio() {
         action: "photograph",
         stylePreset: style,
         ...(fixedLeather ? { backgroundMode: "fixed-leather" } : {}),
+        ...(fixedSquare ? { square: true } : {}),
         ...(espresso ? { quarterTurns: turns } : {}),
         source,
         sourceSha256: prepared.analysis.sourceSha256,
@@ -438,6 +454,7 @@ export default function VirtualStudio() {
         result.manifest.sourceSha256 !== prepared.analysis.sourceSha256 ||
         result.manifest.maskSha256 !== prepared.analysis.maskSha256 ||
         isFixedBackdrop(result.manifest) !== fixedLeather ||
+        isSquareProof(result.manifest) !== fixedSquare ||
         !matchesPhotographSettings(result.manifest, style, turns)
       ) {
         setError(errors.AI_SCENE_INVALID);
@@ -461,7 +478,7 @@ export default function VirtualStudio() {
       if (espresso) {
         setPreviewApproval(saved.previewApproval ?? "");
         setEspressoApproved(true);
-        setSavedNotice("Approved. The 800 × 1000 WebP is saved privately.");
+        setSavedNotice(`Approved. The 800 × ${webHeight} WebP is saved privately.`);
         return;
       }
       const { itemId, url } = listingPhoto;
@@ -509,7 +526,7 @@ export default function VirtualStudio() {
     if (!current || !reviewed || !prepared || !source) return;
     if (mode === "photograph") {
       if (!photographResult) return;
-      const webUrl = espresso ? await run("Preparing the website WebP…", () => webPortrait(photographResult.imageDataUrl)) : undefined;
+      const webUrl = espresso ? await run("Preparing the website WebP…", () => webCover(photographResult.imageDataUrl, webHeight)) : undefined;
       if (espresso && !webUrl) return;
       // Export the exact reviewed response. Never repeat a paid scene request.
       setExportReady({
@@ -621,7 +638,7 @@ export default function VirtualStudio() {
               {photos.map((url, i) => (
                 <button
                   key={url + i}
-                  disabled={!!busy}
+                  disabled={!!busy || (qualityHold && oakSourceUrl(sourceUrl) === oakSourceUrl(url))}
                   className={
                     listingPhoto?.url === url || oakSourceUrl(sourceUrl) === oakSourceUrl(url)
                       ? "selected"
@@ -679,6 +696,11 @@ export default function VirtualStudio() {
                 }}>{savedPreview ? "Hide saved Oak Study photo" : "View saved Oak Study photo"}</button>
                 {savedPreview && <img className="studio-original" src={savedPreview} alt="Approved Oak Study gallery photograph" />}
               </div>}
+            </>
+          )}
+          {qualityHold && <p className="studio-small studio-warning">Choose a different original photograph to create a new proof.</p>}
+          {source && !qualityHold && (
+            <>
               <p className="studio-small">Draw or import a mask to keep the watch and exclude its surroundings. Neither uses OpenAI.</p>
               <div className="studio-toolbar">
                 <button className="studio-primary" disabled={!!busy} onClick={() => setEditing(true)}>
@@ -712,7 +734,7 @@ export default function VirtualStudio() {
               </p>
             </>
           )}
-          {prepared && (
+          {prepared && !qualityHold && (
             <div className="studio-assessment">
               <h3>Source assessment</h3>
               <p>{prepared.analysis.rationale}</p>
@@ -745,26 +767,27 @@ export default function VirtualStudio() {
             aria-label="Studio workflow"
           >
             <button
-              disabled={!!busy}
+              disabled={controlsDisabled}
               aria-pressed={mode === "photograph"}
               onClick={() => switchMode("photograph")}
             >
               Studio photograph
             </button>
             <button
-              disabled={!!busy}
+              disabled={controlsDisabled}
               aria-pressed={mode === "manual"}
               onClick={() => switchMode("manual")}
             >
               Manual plates
             </button>
           </div>
-          {mode === "photograph" && <div className="studio-photo-settings">
+          {mode === "photograph" && <div className={`studio-photo-settings${fixedLeather ? " studio-fixed-settings" : ""}`}>
             <label className="studio-label">
               Photographic style
-              <select value={style} disabled={!!busy} onChange={e => {
+              <select value={style} disabled={controlsDisabled} onChange={e => {
                 discardPhotograph();
                 setUseOpenAIBackdrop(false);
+                setSquare(false);
                 setStyle(e.target.value as PhotographStyle);
               }}>
                 <option value="espresso-leather">Espresso leather</option>
@@ -773,17 +796,28 @@ export default function VirtualStudio() {
             </label>
             {espresso && <label className="studio-label">
               Background
-              <select value={useOpenAIBackdrop ? "openai" : "fixed-leather"} disabled={!!busy} onChange={e => {
+              <select value={useOpenAIBackdrop ? "openai" : "fixed-leather"} disabled={controlsDisabled} onChange={e => {
                 discardPhotograph();
                 setUseOpenAIBackdrop(e.target.value === "openai");
+                setSquare(false);
               }}>
                 <option value="fixed-leather">Fixed backdrop · no AI charge</option>
                 <option value="openai">OpenAI scene · paid edit</option>
               </select>
             </label>}
+            {fixedLeather && <label className="studio-label">
+              Cover format
+              <select value={square ? "square" : "portrait"} disabled={controlsDisabled} onChange={e => {
+                discardPhotograph();
+                setSquare(e.target.value === "square");
+              }}>
+                <option value="portrait">Portrait · 4:5</option>
+                <option value="square" disabled={config?.fixedSquare !== true}>Square · 1:1</option>
+              </select>
+            </label>}
             {espresso && <label className="studio-label">
               Position of 12 o’clock in the original
-              <select value={turns} disabled={!!busy} onChange={e => {
+              <select value={turns} disabled={controlsDisabled} onChange={e => {
                 discardPhotograph();
                 setTurns(Number(e.target.value) as QuarterTurns);
               }}>
@@ -824,7 +858,7 @@ export default function VirtualStudio() {
                 espresso && compare && photographResult ? undefined : mode === "photograph"
                   ? photographResult
                     ? `${photographResult.manifest.width}/${photographResult.manifest.height}`
-                    : prepared
+                    : fixedSquare ? "1" : prepared
                       ? `${prepared.analysis.width}/${prepared.analysis.height}`
                       : "4/5"
                   : recipe.format === "landscape"
@@ -835,7 +869,7 @@ export default function VirtualStudio() {
             }}
           >
             {espresso && compare && source && photographResult ? (
-              <div className="studio-comparison">
+              <div className={`studio-comparison${fixedSquare ? " studio-square" : ""}`}>
                 <figure><figcaption>Original photograph</figcaption>
                   <img src={sourceUrl} alt="Original watch photograph for condition comparison" /></figure>
                 <figure><figcaption>{isFixedBackdrop(photographResult.manifest) ? "Fixed backdrop" : "OpenAI scene"}</figcaption>
@@ -884,13 +918,13 @@ export default function VirtualStudio() {
             <span>
               {activeResult && `${activeResult.manifest.width} × ${activeResult.manifest.height} px · `}
               {mode === "manual" ? "Manual plate preview" : fixedLeather ? "Fixed backdrop" : "OpenAI scene"}
-              {current ? " · Ready to review" : ""}
+              {qualityHold ? " · Inspection only" : current ? " · Ready to review" : ""}
             </span>
             <button
               className="studio-primary"
               disabled={
                 !prepared ||
-                !!busy ||
+                controlsDisabled ||
                 (mode === "photograph" && !canPhotograph)
               }
               onClick={() => (mode === "photograph" ? photograph() : render())}
@@ -900,14 +934,18 @@ export default function VirtualStudio() {
                 : "Generate with OpenAI · paid"}
             </button>
           </div>
-          {mode === "photograph" && (
+          {qualityHold ? (
+            <p className="studio-quality-hold" role="status">
+              <strong>Inspection only.</strong> Request a sharper front view and verify the watch’s condition before use.
+            </p>
+          ) : mode === "photograph" && (
             <p className="studio-small studio-scene-note">
               {config && !canPhotograph
                 ? fixedLeather
                   ? "The server has not confirmed support for the fixed backdrop. Reload the page before creating a proof."
                   : "OpenAI is unavailable. Choose Espresso leather with a fixed backdrop to work without an API key."
                 : fixedLeather
-                  ? "The studio places the masked watch on the same leather backdrop in a 4:5 portrait. Creating this proof uses no OpenAI credits."
+                  ? `The studio places the masked watch on the same leather backdrop in a ${fixedSquare ? "square" : "4:5 portrait"}. Creating this proof uses no OpenAI credits.`
                   : "Each proof uses one paid OpenAI image edit to generate the surroundings."}
               {!prepared && " Choose a photograph and prepare its mask first."}
             </p>
@@ -972,7 +1010,7 @@ export default function VirtualStudio() {
                 onClick={saveListingPhoto}>{espresso ? "Approve WebP for listing" : "Approve and save to listing"}</button>}
               {previewApproval && espresso && listingPhoto && !listingStorageUnavailable && <button className="studio-primary"
                 disabled={!reviewed || !current || !!busy} onClick={publishPreviewCover}>Use as preview cover</button>}
-              {espresso && photographResult && !espressoApproved && <button disabled={!!busy}
+              {espresso && photographResult && !espressoApproved && !qualityHold && <button disabled={!!busy}
                 onClick={rejectPhotograph}>Reject proof</button>}
               {savedNotice && <p className="studio-small" role="status">{savedNotice}</p>}
               {savedNotice && !espresso && item && pendingPhoto >= 0 && <button disabled={!!busy}
@@ -988,7 +1026,7 @@ export default function VirtualStudio() {
                     {espresso ? `Download master PNG (${exportReady.manifest.width} × ${exportReady.manifest.height})` : "Download PNG"}
                   </a>{" "}
                   {exportReady.webUrl && <><span aria-hidden="true"> · </span><a href={exportReady.webUrl}
-                    download={exportName + "-800x1000.webp"}>Download website WebP (800 × 1000)</a></>}
+                    download={`${exportName}-800x${webHeight}.webp`}>Download website WebP (800 × {webHeight})</a></>}
                   {" · "}
                   <a
                     href={
@@ -1011,7 +1049,7 @@ export default function VirtualStudio() {
                 </span>
               )}
               <button
-                disabled={!prepared || !!busy}
+                disabled={!prepared || controlsDisabled}
                 onClick={() =>
                   jsonDownload(
                     {
@@ -1022,6 +1060,7 @@ export default function VirtualStudio() {
                       recipe,
                       mode,
                       style,
+                      ...(fixedSquare ? { square: true } : {}),
                       quarterTurns: turns,
                       photographResult,
                       ...(photoProof && listingPhoto ? { galleryReview: { proof: photoProof } } : {}),
@@ -1048,7 +1087,8 @@ export default function VirtualStudio() {
               </label>
             </div>
             <p className="studio-small">
-              {listingStorageUnavailable && listingPhoto ? "Private listing storage needs setup. You can still review and download this proof." :
+              {qualityHold ? "Listing approval and downloads are disabled for this proof." :
+                listingStorageUnavailable && listingPhoto ? "Private listing storage needs setup. You can still review and download this proof." :
                 espresso && listingPhoto ? "Approval saves a private WebP. Eligible preview listings can then use it as their cover." :
                 espresso ? "Uploaded photographs are available for download. Select an inventory photograph to save a cover to its listing." :
                 "Publishing to a listing is a separate step."}

@@ -20,6 +20,7 @@ import {
 
 export type PhotographOptions = {
   backgroundMode?: "fixed-leather";
+  square?: boolean;
   /** Internal batch framing only. Never accepted from the HTTP request. */
   reviewedCrop?: LeatherCrop;
   stylePreset?: "oak-study" | "espresso-leather";
@@ -824,6 +825,7 @@ async function fixedLeatherPhotograph(
     options.contactMask,
     options.quarterTurns,
     true,
+    options.square,
   );
   const crop = options.reviewedCrop;
   if (crop) {
@@ -831,7 +833,7 @@ async function fixedLeatherPhotograph(
     if (
       ![left, top, width, height].every(Number.isSafeInteger) ||
       width < 350 ||
-      width * 5 !== height * 4 ||
+      (options.square ? width !== height : width * 5 !== height * 4) ||
       left >= framing.sourceWidth ||
       top >= framing.sourceHeight ||
       left + width <= 0 ||
@@ -856,7 +858,7 @@ async function fixedLeatherPhotograph(
       quarterTurns: framing.quarterTurns,
       productGenerated: false,
       backgroundGenerated: false,
-      model: "mvw-leather-v1",
+      model: "mvw-leather-v2",
       sourceSha256: source.sha256,
       maskSha256: digest(mask),
       outputSha256: digest(png),
@@ -897,6 +899,12 @@ export async function photographWatch(
   mask: Buffer,
   options: PhotographOptions = {},
 ) {
+  if (
+    options.square !== undefined &&
+    (typeof options.square !== "boolean" ||
+      (options.square && options.backgroundMode !== "fixed-leather"))
+  )
+    throw Error("INVALID_PHOTOGRAPH_STYLE");
   if (options.backgroundMode !== undefined) {
     if (
       options.backgroundMode !== "fixed-leather" ||

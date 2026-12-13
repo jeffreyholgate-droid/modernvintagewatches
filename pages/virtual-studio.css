@@ -588,6 +588,18 @@
 .studio-stage.studio-catalogue > img {
   object-fit: contain;
 }
+.studio-quality-hold {
+  border-left: 2px solid var(--gold);
+  padding: 12px 14px;
+  margin: 0 0 20px;
+  color: var(--ink);
+  background: #28261f;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.studio-quality-hold strong {
+  color: var(--gold);
+}
 .studio-comparison {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -611,10 +623,19 @@
   aspect-ratio: 4 / 5;
   object-fit: contain;
 }
+.studio-comparison.studio-square img {
+  aspect-ratio: 1;
+}
 .studio-espresso-backdrop {
   position: absolute;
   inset: 0;
   background: radial-gradient(ellipse at 36% 74%, #422616, #26150d 55%, #100906);
+}
+@media (min-width: 701px) and (max-width: 1180px) {
+  .studio-fixed-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+  }
 }
 @media (max-width: 700px) {
   .studio-layout.studio-photograph-layout,

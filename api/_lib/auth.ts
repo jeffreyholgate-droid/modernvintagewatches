@@ -28,7 +28,8 @@ export async function verifyAdminToken(token: string) {
 }
 
 type StudioProof = { itemId: string; url: string; sourceSha256: string; outputSha256: string;
-  stylePreset?: 'espresso-leather'; operatorStaged?: true };
+  stylePreset?: 'espresso-leather'; operatorStaged?: true; qualityHold?: true;
+  model?: string; width?: number; height?: number };
 
 export async function signStudioProof(payload: StudioProof) {
   return await new SignJWT(payload).setProtectedHeader({ alg: 'HS256' })

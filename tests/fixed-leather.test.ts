@@ -72,7 +72,7 @@ test("fixed leather uses a private plate with no external calls and returns an e
   );
   assert.equal(res.statusCode, 200);
   const manifest = JSON.parse(decodeURIComponent(headers["X-Studio-Manifest"]));
-  assert.equal(manifest.model, "mvw-leather-v1");
+  assert.equal(manifest.model, "mvw-leather-v2");
   assert.equal(manifest.reviewRequired, true);
   assert.equal(manifest.backgroundGenerated, false);
   assert.equal(manifest.productGenerated, false);
@@ -93,6 +93,18 @@ test("fixed leather uses a private plate with no external calls and returns an e
   }
   assert.equal(errors, 0);
   assert.ok(pixels[0] < 100 && pixels[0] > pixels[2]);
+  const square = await espressoFrame(source, mask, undefined, 0, true, true);
+  assert.equal(square.width, square.height);
+  assert.ok(square.top > 0 && square.top + square.height < source.height);
+  assert.ok(424 / square.width > 0.68 && 424 / square.width < 0.72);
+  const result = await photographWatch(source, mask, {
+    stylePreset: "espresso-leather", backgroundMode: "fixed-leather", square: true,
+  });
+  assert.equal(result.manifest.width, result.manifest.height);
+  assert.equal(result.manifest.protectedRgbVerified, true);
+  assert.equal(result.manifest.model, "mvw-leather-v2");
+  await assert.rejects(photographWatch(source, mask, {stylePreset:"espresso-leather",square:true}),
+    /INVALID_PHOTOGRAPH_STYLE/);
   await assert.rejects(
     photographWatch(source, mask, {
       stylePreset: "oak-study",

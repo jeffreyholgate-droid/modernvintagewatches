@@ -15,5 +15,9 @@ test("an espresso proof must match the chosen orientation and supported portrait
     assert.equal(matchesPhotographSettings(manifest, "espresso-leather", 1), false);
     assert.equal(matchesPhotographSettings(manifest, "oak-study", 3), false);
     assert.equal(matchesPhotographSettings({ ...manifest, height: width }, "espresso-leather", 3), false);
+    const square = { ...manifest, model: "mvw-leather-v2", height: width };
+    assert.equal(matchesPhotographSettings(square, "espresso-leather", 3), true);
+    assert.equal(matchesPhotographSettings(square, "espresso-leather", 0), false);
+    assert.equal(matchesPhotographSettings({ ...square, model: "mvw-leather-v1" }, "espresso-leather", 3), false);
   }
 });

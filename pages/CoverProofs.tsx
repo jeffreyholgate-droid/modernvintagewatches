@@ -4,7 +4,7 @@ import { fetchCoverProofs, type CoverProof } from '../lib/api';
 import { oakSourceUrl } from '../lib/watch-photos';
 import './cover-proofs.css';
 
-const views = { espresso: 'Espresso', cream: 'Cream', source: 'Original' };
+const views = { espresso: 'Espresso', previous: 'Previous', cream: 'Cream', source: 'Original' };
 type View = keyof typeof views;
 const unavailable = {
   'source-changed': 'The selected photograph has changed. Choose a current source in the studio.',
@@ -15,6 +15,7 @@ const unavailable = {
 
 function photoUrl(watch: CoverProof, view: View) {
   if (view === 'espresso') return watch.status === 'ready' ? watch.proofUrl : null;
+  if (view === 'previous') return watch.previousUrl ?? null;
   if (view === 'cream') return watch.creamUrl;
   return watch.sourceUrl && oakSourceUrl(watch.sourceUrl);
 }
@@ -24,16 +25,24 @@ function StudioLink({ watch }: { watch: CoverProof }) {
   const query = new URLSearchParams({ item: watch.itemId });
   if (ready) query.set('espressoProof', '1');
   return <Link to={`/admin/studio?${query}`} className="cover-proof-link">
-    {ready ? 'Review in studio' : 'Open photo studio'} <span aria-hidden="true">↗</span>
+    {ready ? (watch.qualityHold ? 'Inspect in studio' : 'Review in studio') : 'Open photo studio'} <span aria-hidden="true">↗</span>
   </Link>;
 }
 
-function ViewSwitch({ view, change, watch }: { view: View; change: (next: View) => void; watch?: CoverProof }) {
+function ViewSwitch({ view, change, watch, showPrevious = !!watch?.previousUrl }: {
+  view: View; change: (next: View) => void; watch?: CoverProof; showPrevious?: boolean;
+}) {
   return <div className="cover-proof-switch" role="group" aria-label={watch ? 'View this watch' : 'View all watches'}>
-    {(Object.keys(views) as View[]).map(key => <button key={key} type="button"
+    {(Object.keys(views) as View[]).map(key => key === 'previous' && !showPrevious ? null : <button key={key} type="button"
       aria-pressed={view === key} disabled={!!watch && !photoUrl(watch, key)}
       onClick={() => change(key)}>{views[key]}</button>)}
   </div>;
+}
+
+function ProofTitle({ watch, id }: { watch: CoverProof; id?: string }) {
+  return <h2 id={id}>{watch.title}
+    {watch.qualityHold && <span className="cover-proof-hold">Inspection only</span>}
+  </h2>;
 }
 
 function Inspector({ watch, initial, close, reload }: {
@@ -65,7 +74,7 @@ function Inspector({ watch, initial, close, reload }: {
     onCancel={close} onClick={event => { if (event.target === dialog.current) close(); }}>
     <div className="cover-proof-inspector">
       <div className="cover-proof-toolbar">
-        <h2 id="proof-viewer-title">{watch.title}</h2>
+        <ProofTitle watch={watch} id="proof-viewer-title" />
         <button type="button" className="cover-proof-close" onClick={close} aria-label="Close photograph">×</button>
       </div>
       <div ref={stage} tabIndex={0} role="region" aria-label={zoom ? 'Full-size photograph, scroll to inspect' : 'Fitted photograph'}
@@ -103,7 +112,10 @@ export default function CoverProofs() {
     const controller = new AbortController();
     fetchCoverProofs(controller.signal).then(({ proofs }) => {
       if (!Array.isArray(proofs)) throw Error('Invalid proof list');
-      if (!controller.signal.aborted) setProofs(proofs);
+      if (!controller.signal.aborted) {
+        if (!proofs.some(watch => watch.previousUrl)) setView(current => current === 'previous' ? 'espresso' : current);
+        setProofs(proofs);
+      }
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [attempt]);
@@ -116,15 +128,18 @@ export default function CoverProofs() {
     setAttempt(value => value + 1);
   }
 
+  const ready = proofs?.filter(watch => photoUrl(watch, 'espresso') && !watch.qualityHold).length ?? 0;
+  const inspectionOnly = proofs?.filter(watch => photoUrl(watch, 'espresso') && watch.qualityHold).length ?? 0;
   return <div className="cover-proofs">
     <header className="cover-proof-toolbar">
       <div>
         <h1>Cover proofs</h1>
         {proofs && proofs.length > 0 && <p>
-          {proofs.filter(watch => photoUrl(watch, 'espresso')).length} of {proofs.length} espresso proofs ready for review
+          {ready} of {proofs.length} espresso proofs ready for review
+          {inspectionOnly > 0 && ` · ${inspectionOnly} inspection only`}
         </p>}
       </div>
-      {!!proofs?.length && <ViewSwitch view={view} change={setView} />}
+      {!!proofs?.length && <ViewSwitch view={view} change={setView} showPrevious={proofs.some(watch => watch.previousUrl)} />}
     </header>
     {failed ? <p className="cover-proof-message" role="alert">
       The private proofs could not be loaded. <button onClick={reload}>Try again</button>
@@ -133,20 +148,21 @@ export default function CoverProofs() {
         <section aria-label={`${views[view]} photographs`} className="cover-proof-grid">
           {proofs.map(watch => {
             const src = photoUrl(watch, view);
+            const tile = 'cover-proof-tile' + (view === 'espresso' && watch.square ? ' is-square' : '');
             const note = watch.qualityNote || (watch.status === 'ready' ? '' : unavailable[watch.status]);
             return <article key={watch.itemId}>
-              {src && !broken.has(src) ? <button type="button" className="cover-proof-tile"
+              {src && !broken.has(src) ? <button type="button" className={tile}
                 aria-label={`Inspect ${views[view]} photograph of ${watch.title}`} onClick={() => setSelected(watch)}>
                 <img key={src} src={src} loading="lazy" decoding="async" alt={watch.title}
                   referrerPolicy="no-referrer" onError={() => setBroken(previous => new Set(previous).add(src))} />
-              </button> : <div className="cover-proof-tile cover-proof-empty">
+              </button> : <div className={`${tile} cover-proof-empty`}>
                 {src ? <p>Image unavailable. <button onClick={reload}>Reload proofs</button></p> :
                   <p>{view === 'espresso' && watch.status === 'rejected' ? 'Proof rejected' :
                     view === 'espresso' && watch.status === 'held' ? 'On hold' :
                     view === 'espresso' && watch.status === 'source-changed' ? 'Source changed' :
                     `${views[view]} photograph unavailable`}</p>}
               </div>}
-              <h2>{watch.title}</h2>
+              <ProofTitle watch={watch} />
               {note && <p>{note}</p>}
               <StudioLink watch={watch} />
             </article>;

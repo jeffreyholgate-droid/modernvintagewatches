@@ -6,6 +6,9 @@ export interface CoverProof {
   sourceUrl: string | null;
   creamUrl: string | null;
   proofUrl: string | null;
+  previousUrl?: string;
+  square?: true;
+  qualityHold?: true;
   qualityNote: string | null;
   status: 'ready' | 'held' | 'source-changed' | 'rejected';
 }

@@ -11,7 +11,7 @@ import { assertOperatorProofAvailable } from './espresso-rejection.js';
 type Pending = {
   itemId: string; url: string; sourceSha256: string; outputSha256: string; maskSha256: string;
   width: number; height: number; sourceScale: number; quarterTurns: QuarterTurns; protectedPixelCount: number;
-  qualityNote?: string; model?: string;
+  qualityNote?: string; model?: string; qualityHold?: boolean; previousSha256?: string;
 };
 
 // Read only the operator-staged record for this item. Request parameters can
@@ -30,6 +30,7 @@ export async function pendingEspresso(itemId: unknown, checkedBucket?: Awaited<R
   if (record?.itemId !== itemId || !watchPhotoUrls([record.url]).length ||
       ![record.sourceSha256, record.maskSha256, record.outputSha256].every(hash => typeof hash === 'string' && photoHashPattern.test(hash)) ||
       ![0, 1, 2, 3].includes(record.quarterTurns) ||
+      (record.qualityHold !== undefined && typeof record.qualityHold !== 'boolean') ||
       !matchesPhotographSettings({ ...record, stylePreset: 'espresso-leather' }, 'espresso-leather', record.quarterTurns) ||
       !(record.sourceScale > 0 && Number.isFinite(record.sourceScale)) ||
       !Number.isSafeInteger(record.protectedPixelCount) || record.protectedPixelCount < 1 ||
@@ -50,13 +51,18 @@ export async function openEspressoProof(itemId: unknown) {
   if (digest(mask) !== record.maskSha256) throw Error('ESPRESSO_PROOF_UNAVAILABLE');
   const prepared = await prepareWatch(source, pngUrl(mask));
   const { width, height, quarterTurns, sourceScale, protectedPixelCount, sourceSha256, outputSha256 } = record;
+  const fixed = record.model === 'mvw-leather-v1' || record.model === 'mvw-leather-v2';
+  const review = {
+    ...(record.qualityHold ? { qualityHold: true as const } : {}),
+    ...(fixed ? { model: record.model } : {}),
+  };
   const proof = await signStudioProof({itemId: record.itemId, url: record.url, sourceSha256, outputSha256,
-    stylePreset: 'espresso-leather', operatorStaged: true });
+    stylePreset: 'espresso-leather', operatorStaged: true, width, height, ...review });
   return { itemId, url: record.url, prepared, proof, manifest: {
     renderMode: 'source-matched-scene', stylePreset: 'espresso-leather', width, height, quarterTurns, sourceScale,
     sourceSha256, outputSha256, maskSha256: prepared.analysis.maskSha256, protectedPixelCount, protectedRgbVerified: true,
     productGenerated: false, reviewRequired: true,
-    ...(record.model === 'mvw-leather-v1' ? { model: record.model, backgroundGenerated: false } : { backgroundGenerated: true }),
+    ...review, backgroundGenerated: !fixed,
   } };
 }
 

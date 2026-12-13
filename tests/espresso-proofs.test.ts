@@ -97,6 +97,7 @@ test('only current unrejected masters in the preview collection receive private 
   const covers = rows.slice(0, 9).map((item, i) => ({ itemId: item.id, sourceUrl: source(i), outputSha256: hash(15) }));
   const signatures: Record<string, string[]> = {};
   let publicBucket = '', markerError = false, missingMaster = false;
+  let comparison = false;
   t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
     const address = new URL(input);
     assert.equal(address.origin, env.SUPABASE_URL);
@@ -108,6 +109,10 @@ test('only current unrejected masters in the preview collection receive private 
       const i = rows.findIndex(item => path.includes('/' + item.id + '/'));
       assert.ok(i >= 0 && i < 6);
       const record = pending(i);
+      if (comparison && i < 3) return Response.json({
+        ...record, model: 'mvw-leather-v2', width: 1600, height: 1600, qualityHold: i === 0,
+        previousSha256: i === 0 ? hash(12) : i === 1 ? hash(13) : '../invalid',
+      });
       if (i === 3) record.height = 1280;
       if (i === 4) record.url = source(8);
       return Response.json(record);
@@ -115,7 +120,8 @@ test('only current unrejected masters in the preview collection receive private 
     if (path.endsWith('/object/list/mvw-matte-portraits')) {
       if (markerError) return Response.json({ message: 'Private diagnostic' }, { status: 403 });
       const { prefix, search } = JSON.parse(String(init.body));
-      return Response.json(prefix === `v1/espresso-pending/${id(5)}/rejected` ? [{ name: search }] : []);
+      const rejected = prefix === `v1/espresso-pending/${id(5)}/rejected` || search === hash(13) + '.json';
+      return Response.json(rejected ? [{ name: search }] : []);
     }
     if (path.includes('/object/sign/')) {
       const bucket = path.split('/').pop()!;
@@ -139,6 +145,21 @@ test('only current unrejected masters in the preview collection receive private 
   assert.ok(proofs.every(item => item.creamUrl?.includes('/mvw-matte-portraits/v1/' + item.itemId)));
   assert.ok(proofs.slice(3).every(item => item.proofUrl === null));
   assert.equal(proofs[4].sourceUrl, source(4));
+  assert.equal(proofs[0].square, undefined);
+  assert.equal(proofs[0].previousUrl, undefined);
+  comparison = true;
+  const square: CoverProof[] = (await get(token)).body.proofs;
+  assert.equal(square[0].qualityHold, true);
+  assert.equal(square[0].square, true);
+  assert.equal(square[0].status, 'ready');
+  assert.ok(square[0].proofUrl?.includes('/' + id(0) + '/' + hash(0) + '.png'));
+  assert.ok(square[0].previousUrl?.includes('/' + id(0) + '/' + hash(12) + '.png'));
+  assert.equal(square[1].qualityHold, undefined);
+  assert.equal(square[1].previousUrl, undefined);
+  assert.equal(square[1].status, 'ready');
+  assert.equal(square[2].previousUrl, undefined);
+  assert.ok(!signatures['mvw-oak-study'].some(path => path.includes(hash(13)) || path.includes('invalid')));
+  comparison = false;
   missingMaster = true;
   rows[2].image_urls = [];
   const changed: CoverProof[] = (await get(token)).body.proofs;
