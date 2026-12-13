@@ -2,21 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import handler from '../api/item/[id].js';
 import { signAdminToken } from '../api/_lib/auth.js';
+import { selectedPhotoResponse } from './photo-selection-fixture.js';
 
 const testItemId = 'bdae6777-7aff-4187-ab2b-cb4120f4b55f';
+const frontUrl = 'https://example.com/front.jpg';
 
 function row(overrides: Record<string, unknown> = {}) {
   return {
     id: testItemId, ebay_item_id: 'v1|100|0', url: 'https://www.ebay.co.uk/itm/100',
     title_raw: 'Source title', title_boutique: 'Reviewed title', description: 'Reviewed description',
     price_gbp: 2500, shipping_gbp: 0, seller_name: 'seller', seller_feedback_percent: 100,
-    seller_feedback_score: 500, category: 'WATCH', location_country: 'GB', image_urls: [],
+    seller_feedback_score: 500, category: 'WATCH', location_country: 'GB', image_urls: [frontUrl],
     status: 'ACTIVE', last_seen_at: '2026-11-22T00:00:00Z', first_seen_at: '2026-11-01T00:00:00Z',
     publish_state: 'PUBLISHED', score: 90, ...overrides,
   };
 }
 
-async function withDatabase(reply: (method: string, payload: any) => Response, run: (token: string) => Promise<void>) {
+async function withDatabase(
+  reply: (method: string, payload: any) => Response,
+  run: (token: string) => Promise<void>,
+  listing = row(),
+  selected = frontUrl,
+) {
   const env = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY, jwt: process.env.ADMIN_JWT_SECRET };
   const oldFetch = globalThis.fetch;
   process.env.SUPABASE_URL = 'https://mvw-test.supabase.invalid';
@@ -26,7 +33,7 @@ async function withDatabase(reply: (method: string, payload: any) => Response, r
     const url = new URL(String(input));
     assert.equal(url.origin, 'https://mvw-test.supabase.invalid');
     if (url.pathname === '/rest/v1/settings') {
-      assert.equal(url.searchParams.get('id'), 'eq.default');
+      if (url.searchParams.get('id') !== 'eq.default') return selectedPhotoResponse(url, listing, selected);
       return Response.json({ data: { marginPercent: { WATCH: 20, HANDBAG: 20, JEWELLERY: 20 } } });
     }
     assert.equal(url.pathname, '/rest/v1/items');
@@ -117,7 +124,7 @@ test('PATCH preserves its existing allowed field surface and returns the saved i
 });
 
 test('publishing requires review of every current photo and rejects a stale write', async () => {
-  const url = 'https://example.com/front.jpg';
+  const url = frontUrl;
   const itemId = testItemId;
   const approved = { url, tone: 'original', oak: { itemId, sourceSha256: 'a'.repeat(64), outputSha256: 'b'.repeat(64) } };
   let saved: typeof approved[] = [];
@@ -130,14 +137,14 @@ test('publishing requires review of every current photo and rejects a stale writ
     }
     return Response.json(row({ id: itemId, publish_state: 'DRAFT', image_urls: [url], oak_photo_review: saved }));
   }, async token => {
-    const unreviewed = await request('PATCH', token, { publishStatus: 'PUBLISHED' });
+    const unreviewed = await request('PATCH', token, { publishStatus: 'PUBLISHED', oakCoverUrl: url });
     assert.equal(unreviewed.status, 409);
     assert.equal(unreviewed.body.error, 'OAK_STUDIO_REVIEW_REQUIRED');
     assert.equal(writes, 0);
-    const toneOnly = await request('PATCH', token, { publishStatus: 'PUBLISHED', photoReview: [{ url, tone: 'soft-light' }] });
+    const toneOnly = await request('PATCH', token, { publishStatus: 'PUBLISHED', oakCoverUrl: url, photoReview: [{ url, tone: 'soft-light' }] });
     assert.equal(toneOnly.status, 409);
     assert.equal(writes, 0);
-    const forged = await request('PATCH', token, { publishStatus: 'PUBLISHED', photoReview: [approved] });
+    const forged = await request('PATCH', token, { publishStatus: 'PUBLISHED', oakCoverUrl: url, photoReview: [approved] });
     assert.equal(forged.status, 409);
     assert.equal(writes, 0);
     saved = [approved];
@@ -153,13 +160,15 @@ test('publishing requires review of every current photo and rejects a stale writ
 });
 
 test('unreviewed detail photos stay private until the gallery passes review', async () => {
-  const images = ['https://example.com/front.jpg', 'https://example.com/details.jpg'];
-  await withDatabase(() => Response.json(row({ image_urls: images })), async token => {
+  const images = [frontUrl, 'https://example.com/details.jpg'];
+  const unreviewed = row({ image_urls: images });
+  await withDatabase(() => Response.json(unreviewed), async token => {
     assert.deepEqual((await request()).body.item.imageUrls, [images[0]]);
     assert.deepEqual((await request('GET', token)).body.item.imageUrls, images);
-  });
+  }, unreviewed);
   const gallery = [{ url: images[1], tone: 'soft-light' }, { url: images[0], tone: 'original' }];
-  await withDatabase(() => Response.json(row({ image_urls: images, photo_review: gallery })), async () => {
+  const reviewed = row({ image_urls: images, photo_review: gallery });
+  await withDatabase(() => Response.json(reviewed), async () => {
     assert.deepEqual((await request()).body.item.photoReview, gallery);
-  });
+  }, reviewed, gallery[0].url);
 });

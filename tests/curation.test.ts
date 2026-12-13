@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import handler from '../api/jobs/curate.js';
 import { signAdminToken } from '../api/_lib/auth.js';
 import { getItemById, getLogs, upsertItems } from '../api/_lib/db.js';
+import { reviewedItem, savePhotoSelection } from '../api/_lib/photo-selection.js';
 import { OpenAIService } from '../server/openai.js';
 import { Category, PublishState } from '../types.js';
 
@@ -14,13 +15,17 @@ test('AI curation saves only drafts and failed generation preserves them without
     for (const [key, value] of Object.entries(env)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
+    const sourceUrl = 'https://i.ebayimg.com/images/g/curation/s-l1600.jpg';
     await upsertItems([{
       id: 'curation-test-item', ebayItemId: 'v1|999999999999|0', url: 'https://www.ebay.co.uk/itm/999999999999',
       titleRaw: 'Omega Seamaster', priceGbp: 2500, shippingGbp: 0, sellerName: 'test',
       sellerFeedbackPercent: 100, sellerFeedbackScore: 1000, category: Category.WATCH,
-      locationCountry: 'GB', imageUrls: [], status: 'ACTIVE', lastSeenAt: new Date().toISOString(),
+      locationCountry: 'GB', imageUrls: [sourceUrl], status: 'ACTIVE', lastSeenAt: new Date().toISOString(),
       firstSeenAt: new Date().toISOString(), publishStatus: PublishState.UNPUBLISHED, score: 0,
     }]);
+    const candidate = await reviewedItem('curation-test-item');
+    assert.ok(candidate?.photoSelection);
+    await savePhotoSelection(candidate, { decision: 'suitable', sourceUrl, note: '', version: candidate.photoSelection.version });
     mock.method(OpenAIService.prototype, 'normalizeListing', async () => ({ brand: 'Omega', model: 'Seamaster' }));
     let shouldFail = false;
     mock.method(OpenAIService.prototype, 'generateCopy', async () => {

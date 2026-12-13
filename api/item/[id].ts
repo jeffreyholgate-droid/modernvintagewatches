@@ -5,6 +5,7 @@ import { Category, PublishState } from '../../types.js';
 import { pricedItem } from '../_lib/pricing.js';
 import { parsePhotoReview, reviewedOakGallery, watchPhotoUrls } from '../../lib/watch-photos.js';
 import { creamShopPreview, previewShopItems } from '../_lib/studio/preview-collection.js';
+import { matchesPublishedCover, reviewedItem, savePhotoSelection, suitable } from '../_lib/photo-selection.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET' && req.method !== 'PATCH') return methodNotAllowed(res, ['GET', 'PATCH']);
@@ -40,9 +41,15 @@ export default async function handler(req: any, res: any) {
     if (typeof patch?.score === 'number') allowed.score = patch.score;
 
     try {
-      if (allowed.publishStatus === PublishState.PUBLISHED) {
+      if (patch?.photoSelection !== undefined) {
+        if (Object.keys(patch).length !== 1) return json(res, 400, { error: 'PHOTO_SELECTION_INVALID' });
         const current = await getItemById(id);
         if (!current || current.category !== Category.WATCH) return json(res, 404, { error: 'NOT_FOUND' });
+        await savePhotoSelection(current, patch.photoSelection);
+      } else if (allowed.publishStatus === PublishState.PUBLISHED) {
+        const current = await reviewedItem(id);
+        if (!current || current.category !== Category.WATCH) return json(res, 404, { error: 'NOT_FOUND' });
+        if (!suitable(current, patch.oakCoverUrl)) return json(res, 409, { error: 'PHOTO_SELECTION_REQUIRED' });
         const urls = watchPhotoUrls(current.imageUrls);
         if (current.imageUrls.some(url => !urls.includes(url))) {
           return json(res, 409, { error: 'PHOTO_REVIEW_REQUIRED' });
@@ -50,11 +57,12 @@ export default async function handler(req: any, res: any) {
         const legacy = current.publishStatus === PublishState.PUBLISHED &&
           !current.photoReview?.some(photo => photo.oak);
         const photos = patch.oakCoverUrl !== undefined || !legacy
-          ? reviewedOakGallery(urls, current.oakPhotoReview ?? [], patch.oakCoverUrl)
+          ? reviewedOakGallery(urls, current.oakPhotoReview ?? [], current.photoSelection!.sourceUrl!)
           : parsePhotoReview(patch.photoReview, urls, true)?.filter(photo => photo.mask);
         if (!photos || photos.length !== urls.length) {
           return json(res, 409, { error: legacy && patch.oakCoverUrl === undefined ? 'PHOTO_REVIEW_REQUIRED' : 'OAK_STUDIO_REVIEW_REQUIRED' });
         }
+        if (!suitable(current, photos[0].url)) return json(res, 409, { error: 'PHOTO_SELECTION_REQUIRED' });
         if (!(allowed.titleBoutique ?? current.titleBoutique)?.trim() ||
             !(allowed.description ?? current.description)?.trim()) {
           return json(res, 409, { error: 'LISTING_COPY_REQUIRED' });
@@ -65,16 +73,18 @@ export default async function handler(req: any, res: any) {
       } else {
         await updateItem(id, allowed);
       }
-      const updated = await getItemById(id);
+      const updated = await reviewedItem(id);
       return json(res, 200, { item: updated ? pricedItem(updated, await getSettings(), true) : null });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === 'PHOTO_SELECTION_CHANGED') return json(res, 409, { error: error.message });
+      if (error instanceof Error && error.message === 'PHOTO_SELECTION_INVALID') return json(res, 400, { error: error.message });
       return json(res, 503, { error: 'INVENTORY_UNAVAILABLE' });
     }
   }
 
   let item;
   try {
-    item = await getItemById(id);
+    item = await reviewedItem(id);
   } catch {
     return json(res, 503, { error: 'INVENTORY_UNAVAILABLE' });
   }
@@ -92,6 +102,7 @@ export default async function handler(req: any, res: any) {
         ? json(res, 404, { error: 'NOT_FOUND' }) : json(res, 401, { error: 'UNAUTHORIZED' });
     }
   }
+  if (!isAdmin && !suitable(item)) return json(res, 404, { error: 'NOT_FOUND' });
   if (!isAdmin && creamShopPreview()) {
     try {
       const [preview] = await previewShopItems([item]);
@@ -100,7 +111,7 @@ export default async function handler(req: any, res: any) {
     } catch { return json(res, 503, { error: 'INVENTORY_UNAVAILABLE' }); }
   }
   // Reserved/sold inventory is available to admins only, even if still published.
-  if (!isAdmin && (item.category !== Category.WATCH || item.publishStatus !== PublishState.PUBLISHED || item.status !== 'ACTIVE')) {
+  if (!isAdmin && (!matchesPublishedCover(item) || item.category !== Category.WATCH || item.publishStatus !== PublishState.PUBLISHED || item.status !== 'ACTIVE')) {
     return json(res, 404, { error: 'NOT_FOUND' });
   }
   try { return json(res, 200, { item: pricedItem(isAdmin ? item : publicWatchGallery(item), await getSettings(), isAdmin) }); }

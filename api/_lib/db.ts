@@ -5,6 +5,12 @@ import { DEFAULT_PRICING_POLICY, normalizePricingPolicy, marginBasisPoints, type
 import { parsePhotoReview, watchPhotoUrls, photoHashPattern, type WatchPhoto, type EspressoRelease, type StudioCover } from '../../lib/watch-photos.js';
 
 export interface AppStateItem extends EbayItem {
+  photoSelection?: {
+    decision: 'unreviewed' | 'suitable' | 'hold';
+    sourceUrl: string | null;
+    note: string;
+    version: string;
+  };
   titleBoutique?: string;
   description?: string;
   publishStatus: PublishState;
@@ -30,7 +36,7 @@ export interface Settings {
 
 /** Legacy listings retain their existing cover until the full gallery is reviewed. */
 export function publicWatchGallery(item: AppStateItem): AppStateItem {
-  const { oakPhotoReview, espressoRelease, ...publicItem } = item;
+  const { oakPhotoReview, espressoRelease, photoSelection, ...publicItem } = item;
   return item.photoReview ? publicItem : { ...publicItem, imageUrls: watchPhotoUrls(item.imageUrls).slice(0, 1) };
 }
 

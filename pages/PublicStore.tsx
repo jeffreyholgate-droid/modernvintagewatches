@@ -110,10 +110,11 @@ const PublicStore: React.FC = () => {
             <p className="text-muted">{items.length ? 'No watches match your search.' : 'Our collection is being prepared. Please check back soon.'}</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12">
+          <div className={items.length <= 3 ? 'grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-12'
+            : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12'}>
             {filtered.map((item) => (
               <Link key={item.id} to={`/item/${item.id}`} className="group">
-                <WatchPhoto photo={storefrontPhotos(item)[0]} alt={item.titleBoutique || item.titleRaw} />
+                <WatchPhoto photo={storefrontPhotos(item)[0]} alt={item.titleBoutique || item.titleRaw} eager={items.length <= 3} />
                 <div className="mt-4">
                   <p className="text-[10px] uppercase tracking-[0.25em] text-muted">
                     {(item.titleBoutique || item.titleRaw || '').split(' ')[0] || 'Watch'}
@@ -122,7 +123,9 @@ const PublicStore: React.FC = () => {
                     {item.titleBoutique || item.titleRaw}
                   </p>
                   <p className="mt-2 text-sm">{publicPrice(item) ? formatPence(publicPrice(item)!.retailPricePence) : 'Price unavailable'}</p>
-                  {publicPrice(item) && <p className="mt-1 text-xs text-muted">UK delivery included</p>}
+                  {item.publishStatus !== PublishState.PUBLISHED
+                    ? <p className="mt-1 text-xs text-muted">Preview only · Unavailable to order</p>
+                    : publicPrice(item) && <p className="mt-1 text-xs text-muted">UK delivery included</p>}
                 </div>
               </Link>
             ))}

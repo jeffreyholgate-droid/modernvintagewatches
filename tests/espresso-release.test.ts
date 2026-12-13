@@ -8,7 +8,9 @@ import product from '../api/item/[id].js';
 import { approveStudioPhoto, releaseEspressoCover, resumeOakPhoto } from '../api/_lib/studio/gallery.js';
 import { catalogueWebp } from '../api/_lib/studio/espresso-storage.js';
 import { previewShopItems, selectShopCovers } from '../api/_lib/studio/preview-collection.js';
-import { getItemById, publicWatchGallery } from '../api/_lib/db.js';
+import { publicWatchGallery } from '../api/_lib/db.js';
+import { reviewedItem } from '../api/_lib/photo-selection.js';
+import { selectedPhotoResponse } from './photo-selection-fixture.js';
 import { digest } from '../api/_lib/studio/images.js';
 import { storefrontPhotos, type EspressoRelease } from '../lib/watch-photos.js';
 
@@ -23,6 +25,7 @@ test('a reviewed espresso master yields a private WebP, with a separate guarded 
   const itemId = 'bdae6777-7aff-4187-ab2b-cb4120f4b55f';
   const url = 'https://i.ebayimg.com/images/g/espresso/s-l500.jpg';
   const detail = 'https://i.ebayimg.com/images/g/detail/s-l500.jpg';
+  const listing = { id:itemId, ebay_item_id:'v1|100|0', image_urls:[url,detail] };
   const master = await sharp({create:{width:1024,height:1280,channels:3,background:'#422616'}}).png().toBuffer();
   const outputSha256 = digest(master);
   let source:Buffer = Buffer.from(master);
@@ -35,6 +38,7 @@ test('a reviewed espresso master yields a private WebP, with a separate guarded 
     const address = new URL(input);
     if (address.hostname === 'i.ebayimg.com') return new Response(new Uint8Array(source));
     assert.equal(address.origin, env.SUPABASE_URL);
+    if (address.pathname === '/rest/v1/settings') return selectedPhotoResponse(address, listing, url);
     if (address.pathname === '/rest/v1/items') {
       if (init.method === 'PATCH') {
         assert.equal(address.searchParams.get('espresso_preview_cover'), 'is.null');
@@ -45,9 +49,9 @@ test('a reviewed espresso master yields a private WebP, with a separate guarded 
         updates++;
         return Response.json([{id:itemId}]);
       }
-      return Response.json({ id:itemId, category:'WATCH', status:'ACTIVE', publish_state:'DRAFT',
+      return Response.json({ ...listing, category:'WATCH', status:'ACTIVE', publish_state:'DRAFT',
         first_seen_at:'2026-12-05T12:00:00Z',last_seen_at:'2026-12-05T12:30:00Z',
-        image_urls:[url,detail], title_boutique:'Watch',description:'Condition',espresso_preview_cover:release });
+        title_boutique:'Watch',description:'Condition',espresso_preview_cover:release });
     }
     if (address.pathname.includes('/bucket/')) return Response.json({public:false});
     if (address.pathname.endsWith('/object/list/mvw-matte-portraits')) {
@@ -115,7 +119,7 @@ test('a reviewed espresso master yields a private WebP, with a separate guarded 
   await releaseEspressoCover(previewApproval);
   assert.equal(updates,1);
   assert.equal(markerReads,readsAfterRejection);
-  const item = await getItemById(itemId);
+  const item = await reviewedItem(itemId);
   assert.ok(item?.espressoRelease);
   assert.equal(publicWatchGallery(item).espressoRelease,undefined);
   const [selected] = selectShopCovers([item],new Map());
@@ -145,7 +149,7 @@ test('Espresso preview collection and item endpoints expose only the released po
   const documentUrl = 'https://i.ebayimg.com/images/g/private-paperwork/s-l1600.jpg';
   const imageUrls = [documentUrl, sourceUrl];
   const release = { sourceUrl, webSha256: 'a'.repeat(64), sourceSha256: 'b'.repeat(64), masterSha256: 'c'.repeat(64) };
-  const row = { id, category:'WATCH', status:'ACTIVE', publish_state:'DRAFT',
+  const row = { id, ebay_item_id:'v1|100|0', category:'WATCH', status:'ACTIVE', publish_state:'DRAFT',
     first_seen_at:'2026-12-05T12:00:00Z', last_seen_at:'2026-12-05T12:30:00Z',
     title_boutique:'Watch', description:'Condition', price_gbp:500, shipping_gbp:0,
     image_urls:imageUrls, photo_review:imageUrls.map(url => ({url,tone:'original'})), espresso_preview_cover:release };
@@ -153,7 +157,8 @@ test('Espresso preview collection and item endpoints expose only the released po
     const address = new URL(input);
     assert.equal(address.origin, env.SUPABASE_URL);
     if (address.pathname === '/rest/v1/items') return Response.json(address.searchParams.has('id') ? row : [row]);
-    if (address.pathname === '/rest/v1/settings') return Response.json({data:null});
+    if (address.pathname === '/rest/v1/settings') return address.searchParams.get('id') === 'eq.default'
+      ? Response.json({data:null}) : selectedPhotoResponse(address, row, sourceUrl);
     if (address.pathname.includes('/bucket/')) return Response.json({public:false});
     if (address.pathname.endsWith('/v1/storefront.json')) return Response.json({version:1,records:[]});
     if (address.pathname === '/storage/v1/object/sign/mvw-espresso-covers') {

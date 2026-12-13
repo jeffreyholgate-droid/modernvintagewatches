@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cartTotalPence, publicPrice, quotedCartLine, reconcileCart, removeVerifiedPaidItems, restoreCart } from '../lib/cart-pricing.js';
+import { cartTotalPence, publicPrice, quotedCartLine, reconcileCart, removeVerifiedPaidItems, restoreCart, serializeCart } from '../lib/cart-pricing.js';
 import { checkoutAttemptKey, checkoutNeedsPriceRefresh, hasCheckoutAttempt, recentCheckout, requestCheckout, resumeExistingCheckout, type CheckoutAttemptStorage } from '../lib/checkout.js';
 
 function item(id='watch-a',amount=125500) {
@@ -36,6 +36,26 @@ test('missing or invalid retail quotes never fall back to source costs, and unav
   const wrongIdentity=reconcileCart([line],new Map([['watch-a',item('different')]]));
   assert.equal(wrongIdentity.ready,false);
   assert.equal(quotedCartLine({...item(),status:'RESERVED'}),null);
+});
+
+test('basket shows the released cover, never saves signed URLs and clears held or missing covers', () => {
+  const watch = item();
+  const sourceUrl = watch.imageUrls[0];
+  const creamCover = { sourceUrl, imageUrl: 'https://example.invalid/cream?token=private' };
+  const espressoCover = { sourceUrl, imageUrl: 'https://example.invalid/espresso?token=private' };
+  assert.equal(quotedCartLine(watch)?.imageUrl, sourceUrl);
+  assert.equal(quotedCartLine({ ...watch, creamCover })?.imageUrl, creamCover.imageUrl);
+  const line = quotedCartLine({ ...watch, creamCover, espressoCover })!;
+  assert.equal(line.imageUrl, espressoCover.imageUrl);
+  const saved = JSON.parse(serializeCart([line]));
+  assert.deepEqual(saved, { lines: [{ id: watch.id, title: watch.titleBoutique }] });
+  assert.equal(restoreCart({ lines: [line] })[0].imageUrl, undefined);
+  for (const record of [null, { ...watch, photoSelection: { decision: 'hold' } }]) {
+    const updated = reconcileCart([line], new Map([[line.id, record]]));
+    assert.equal(updated.ready, false);
+    assert.equal(updated.lines[0].imageUrl, undefined);
+    assert.equal(updated.lines[0].pricingStatus, 'unavailable');
+  }
 });
 
 test('fresh server repricing signals review before checkout and all arithmetic stays in pence',()=>{

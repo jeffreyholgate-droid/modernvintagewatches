@@ -1,4 +1,4 @@
-import { displayWatchPhotos, oakPhotoPath, parsePhotoMask, photoTones, type PhotoMask, type PhotoTone } from './watch-photos.js';
+import { storefrontPhotos, oakPhotoPath, type PhotoMask, type PhotoTone } from './watch-photos.js';
 
 export type PublicPrice = {
   policyVersion: string;
@@ -32,7 +32,12 @@ export function formatPence(value: number): string {
   return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(value / 100);
 }
 
-/** Preserve saved basket identities, never trust legacy source costs or persisted quote readiness. */
+/** Covers can have short-lived signed URLs. Keep them and prices in memory only. */
+export function serializeCart(lines: CartLine[]): string {
+  return JSON.stringify({ lines: lines.map(({ id, title }) => ({ id, title })) });
+}
+
+/** Always fetch fresh covers and prices, including for baskets saved by older clients. */
 export function restoreCart(value: unknown): CartLine[] {
   const lines = (value as { lines?: unknown } | null)?.lines;
   if (!Array.isArray(lines)) return [];
@@ -43,10 +48,7 @@ export function restoreCart(value: unknown): CartLine[] {
     seen.add(line.id);
     return true;
   }).slice(0, 20).map(line => ({
-    id: line.id, title: typeof line.title === 'string' ? line.title : 'Watch',
-    imageUrl: typeof line.imageUrl === 'string' ? line.imageUrl : undefined, qty: 1,
-    imageTone: photoTones.includes(line.imageTone) ? line.imageTone : undefined,
-    imageMask: parsePhotoMask(line.imageMask) ?? undefined,
+    id: line.id, title: typeof line.title === 'string' ? line.title : 'Watch', qty: 1,
     retailPricePence: null, policyVersion: null, pricingStatus: 'unchecked',
   }));
 }
@@ -54,8 +56,10 @@ export function restoreCart(value: unknown): CartLine[] {
 export function quotedCartLine(item: any): CartLine | null {
   const price = publicPrice(item);
   if (!price || typeof item?.id !== 'string' || item.status !== 'ACTIVE' || item.publishStatus !== 'PUBLISHED') return null;
-  const photo = displayWatchPhotos(item.imageUrls, item.photoReview)[0];
-  return { id: item.id, title: item.titleBoutique || item.titleRaw || 'Watch', imageUrl: photo?.oak ? oakPhotoPath(photo.oak) : photo?.url, imageTone: photo?.tone, imageMask: photo?.mask, qty: 1,
+  if (item.photoSelection && item.photoSelection.decision !== 'suitable') return null;
+  const photo = storefrontPhotos(item)[0];
+  const imageUrl = photo?.espressoUrl ?? photo?.creamUrl ?? (photo?.oak ? oakPhotoPath(photo.oak) : photo?.url);
+  return { id: item.id, title: item.titleBoutique || item.titleRaw || 'Watch', imageUrl, imageTone: photo?.tone, imageMask: photo?.mask, qty: 1,
     retailPricePence: price.retailPricePence, policyVersion: price.policyVersion, pricingStatus: 'ready' };
 }
 
@@ -67,10 +71,11 @@ export function cartTotalPence(lines: CartLine[]): number | null {
 
 export function reconcileCart(lines: CartLine[], observations: Map<string, any | null>) {
   let changed = false;
-  const next = lines.map(line => {
+  const next = lines.map((line): CartLine => {
     if (!observations.has(line.id)) return line;
     const quote = quotedCartLine(observations.get(line.id));
-    if (!quote || quote.id !== line.id) return { ...line, retailPricePence: null, policyVersion: null, pricingStatus: 'unavailable' as const };
+    if (!quote || quote.id !== line.id) return { id: line.id, title: line.title, qty: 1,
+      retailPricePence: null, policyVersion: null, pricingStatus: 'unavailable' };
     if (line.retailPricePence !== quote.retailPricePence || line.policyVersion !== quote.policyVersion) changed = true;
     return quote;
   });

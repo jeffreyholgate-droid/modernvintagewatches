@@ -1,6 +1,8 @@
 import { json, methodNotAllowed, readJson } from './_lib/respond.js';
-import { getItemById, getSettings } from './_lib/db.js';
+import { getSettings } from './_lib/db.js';
+import { saleItem } from './_lib/studio/preview-collection.js';
 import { EbayClient } from '../server/ebay.js';
+import { Category } from '../types.js';
 import { attachCheckoutSession, getOrderByCheckoutKey, getOrderById, reserveOrder } from './_lib/orders.js';
 import { getOperations } from './_lib/order-operations.js';
 import { linkedPaymentStatus, startOrderCheckout } from './_lib/checkout-order.js';
@@ -46,12 +48,17 @@ export default async function handler(req: any, res: any) {
     const stripe = new Stripe(stripeKey);
     const checkout = await startOrderCheckout({ checkoutKey, origin, lines }, {
       getOrderByCheckoutKey,
-      reserveOrder,
+      reserveOrder: async input => {
+        // The source-offer lookup may span a change made in Inventory.
+        const latest = await Promise.all(input.lines.map(line => saleItem(line.itemId)));
+        if (latest.some(item => !item)) throw new CheckoutError('ITEM_UNAVAILABLE', 409);
+        return reserveOrder(input);
+      },
       attachCheckoutSession,
       quote: async (requested) => {
         const quoted = await authoritativeLines(requested, {
-          getItem: getItemById,
-          getSourceOffer: (id) => ebay.getPurchasableItem(id),
+          getItem: saleItem,
+          getSourceOffer: (id) => ebay.getSourceItem(id, Category.WATCH),
           getSettings,
         });
         return quoted.map((line) => ({

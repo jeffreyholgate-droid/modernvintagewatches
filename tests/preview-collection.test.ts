@@ -11,7 +11,8 @@ const proof = { itemId, sourceUrl, outputSha256: 'a'.repeat(64) };
 const release = (records: unknown[]) => readCoverRelease({ version: 1, records });
 const item = (overrides: Partial<AppStateItem> = {}) => ({
   id: itemId, category: Category.WATCH, publishStatus: PublishState.DRAFT,
-  status: 'ACTIVE', imageUrls: [sourceUrl], ...overrides,
+  status: 'ACTIVE', imageUrls: [sourceUrl],
+  photoSelection: { decision: 'suitable', sourceUrl, version: 'fixture', note: '' }, ...overrides,
 } as AppStateItem);
 
 test('only an explicitly enabled Vercel preview can show a cream cover release', () => {
@@ -42,7 +43,9 @@ test('the release only links current, eligible watches to their selected source'
     item({imageUrls:[]}), item({publishStatus:PublishState.UNPUBLISHED}), item({id:'different-item'})]) {
     assert.equal(selectShopCovers([denied], selected).length, 0);
   }
-  const [original] = selectShopCovers([item({publishStatus:PublishState.PUBLISHED,imageUrls:[]})], selected);
+  assert.deepEqual(selectShopCovers([item({publishStatus:PublishState.PUBLISHED,imageUrls:[]})], selected), []);
+  assert.deepEqual(selectShopCovers([item({photoSelection:undefined})], selected), []);
+  const [original] = selectShopCovers([item({publishStatus:PublishState.PUBLISHED})], new Map());
   assert.equal(original.cover, undefined);
   assert.throws(() => release([proof, proof]));
   assert.throws(() => release([{...proof, outputSha256:'invalid'}]));

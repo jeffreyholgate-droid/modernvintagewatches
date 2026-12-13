@@ -60,7 +60,8 @@ export function checkoutConfiguration(env: Record<string, string | undefined>) {
   return { origin: site.origin, stripeKey: env.STRIPE_SECRET_KEY };
 }
 
-export type SourceOffer = { priceGbp: number; shippingGbp: number };
+export type SourceOffer = Pick<AppStateItem, 'priceGbp' | 'shippingGbp'> &
+  Partial<Pick<AppStateItem, 'imageUrls' | 'sellerName' | 'titleRaw'>>;
 export type CheckoutDependencies = {
   getItem: (id: string) => Promise<AppStateItem | null>;
   getSourceOffer: (ebayItemId: string) => Promise<SourceOffer | null>;
@@ -71,7 +72,8 @@ export async function authoritativeLines(lines: CheckoutLine[], deps: CheckoutDe
   const settings = await deps.getSettings();
   return Promise.all(lines.map(async ({ id, expectedAmountPence }) => {
     const item = await deps.getItem(id);
-    if (!item || item.category !== 'WATCH' || item.publishStatus !== 'PUBLISHED' || item.status !== 'ACTIVE') {
+    if (!item || item.category !== 'WATCH' || item.publishStatus !== 'PUBLISHED' || item.status !== 'ACTIVE' ||
+        (item.photoSelection && item.photoSelection.decision !== 'suitable')) {
       throw new CheckoutError('ITEM_UNAVAILABLE', 409);
     }
     const sourceAmount = Math.round(item.priceGbp * 100);
@@ -92,6 +94,10 @@ export async function authoritativeLines(lines: CheckoutLine[], deps: CheckoutDe
     if (expectedAmountPence !== pricing.retailPricePence) throw new CheckoutError('PRICE_CHANGED', 409);
     const offer = await deps.getSourceOffer(item.ebayItemId);
     if (!offer) throw new CheckoutError('ITEM_UNAVAILABLE', 409);
+    if (item.photoSelection && (JSON.stringify(offer.imageUrls) !== JSON.stringify(item.imageUrls) ||
+        offer.sellerName !== item.sellerName || offer.titleRaw !== item.titleRaw)) {
+      throw new CheckoutError('ITEM_CHANGED', 409);
+    }
     if (!Number.isFinite(offer.priceGbp) || !Number.isFinite(offer.shippingGbp) ||
         Math.abs(Math.round(offer.priceGbp * 100) / 100 - offer.priceGbp) > 1e-7 ||
         Math.abs(Math.round(offer.shippingGbp * 100) / 100 - offer.shippingGbp) > 1e-7 ||

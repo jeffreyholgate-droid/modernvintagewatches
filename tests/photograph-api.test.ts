@@ -4,6 +4,7 @@ import sharp from "sharp";
 import handler from "../api/studio.js";
 import { loadSource, pngUrl, digest } from "../api/_lib/studio/images.js";
 import { signStudioProof, verifyStudioProof } from "../api/_lib/auth.js";
+import { selectedPhotoResponse } from "./photo-selection-fixture.js";
 function response() {
   return {
     statusCode: 0,
@@ -215,6 +216,7 @@ test("private Oak Study approvals require review and never expose a draft image 
   });
   const itemId = "bdae6777-7aff-4187-ab2b-cb4120f4b55f";
   const url = "https://i.ebayimg.com/images/g/example/s-l500.jpg";
+  const listing = { id: itemId, ebay_item_id: "v1|100|0", image_urls: [url] };
   const photo = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "red" } }).png().toBuffer();
   const outputSha256 = digest(photo);
   const sourceSha256 = digest(photo);
@@ -230,6 +232,7 @@ test("private Oak Study approvals require review and never expose a draft image 
       return new Response(new Uint8Array(photo));
     }
     assert.equal(address.origin, config.SUPABASE_URL);
+    if (address.pathname === "/rest/v1/settings") return selectedPhotoResponse(address, listing, url);
     if (address.pathname.includes("/storage/v1/object/")) {
       storageReads++;
       assert.ok(address.pathname.endsWith(`/mvw-oak-study/${itemId}/${outputSha256}.png`));
@@ -242,8 +245,8 @@ test("private Oak Study approvals require review and never expose a draft image 
       return Response.json([{ id: itemId }]);
     }
     return Response.json({
-      id: itemId, status: "ACTIVE", category: "WATCH", publish_state: published ? "PUBLISHED" : "DRAFT",
-      image_urls: [url], photo_review: published ? saved : null, oak_photo_review: saved,
+      ...listing, status: "ACTIVE", category: "WATCH", publish_state: published ? "PUBLISHED" : "DRAFT",
+      photo_review: published ? saved : null, oak_photo_review: saved,
       first_seen_at: "2026-11-24T10:00:00Z", last_seen_at: "2026-11-24T10:00:00Z",
     });
   });

@@ -1,6 +1,7 @@
 import { Category, PublishState } from '../../../types.js';
 import { photoHashPattern, studioItemPattern, watchPhotoUrls } from '../../../lib/watch-photos.js';
 import { publicWatchGallery, type AppStateItem } from '../db.js';
+import { matchesPublishedCover, reviewedItem, suitable } from '../photo-selection.js';
 import { portraitStorage } from './portraits.js';
 import { espressoPath, espressoStorage } from './espresso-storage.js';
 
@@ -30,20 +31,34 @@ export async function loadCoverRelease(bucket: Awaited<ReturnType<typeof portrai
 }
 
 export function selectShopCovers(items: AppStateItem[], covers: Map<string, Cover>) {
-  return items.filter(item => item.category === Category.WATCH && item.status === 'ACTIVE')
+  return items.filter(item => item.category === Category.WATCH && item.status === 'ACTIVE' && suitable(item))
     .flatMap<{ item: AppStateItem; cover?: Cover; path: string; espresso?: true }>(item => {
       const cover = covers.get(item.id);
       const eligible = item.publishStatus === PublishState.PUBLISHED || item.publishStatus === PublishState.DRAFT;
       const approved = item.espressoRelease;
-      if (eligible && approved && item.imageUrls.includes(approved.sourceUrl)) {
+      if (eligible && approved && item.imageUrls.includes(approved.sourceUrl) &&
+          suitable(item, approved.sourceUrl)) {
         return [{item, espresso: true, path: espressoPath(item.id, approved.webSha256),
           cover: {itemId: item.id, sourceUrl: approved.sourceUrl, outputSha256: approved.webSha256}}];
       }
-      if (eligible && cover && item.imageUrls.includes(cover.sourceUrl)) {
+      if (eligible && cover && item.imageUrls.includes(cover.sourceUrl) &&
+          suitable(item, cover.sourceUrl)) {
         return [{ item, cover, path: `v1/${item.id}/${cover.outputSha256}.png` }];
       }
-      return item.publishStatus === PublishState.PUBLISHED ? [{ item, cover: undefined, path: '' }] : [];
+      return item.publishStatus === PublishState.PUBLISHED && matchesPublishedCover(item)
+        ? [{ item, cover: undefined, path: '' }] : [];
     });
+}
+
+// Re-read the same selection and cover as the catalogue for each new sale.
+// Do not touch existing orders, reservations or payment reconciliation.
+export async function saleItem(id: string) {
+  const item = await reviewedItem(id);
+  if (!item || item.status !== 'ACTIVE' || item.publishStatus !== PublishState.PUBLISHED ||
+      item.category !== Category.WATCH || !suitable(item)) return null;
+  if (!creamShopPreview()) return matchesPublishedCover(item) ? item : null;
+  const covers = await loadCoverRelease(await portraitStorage());
+  return selectShopCovers([item], covers).length ? item : null;
 }
 
 // Only this separate release can put a proof on the preview shop. Studio review

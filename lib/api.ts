@@ -182,6 +182,17 @@ export async function fetchItem(id: string, admin = false) {
   return item;
 }
 
+type PhotoSelectionInput = {
+  decision: 'suitable' | 'hold';
+  sourceUrl: string | null;
+  note: string;
+  version: string;
+};
+
+export function savePhotoSelection(id: string, input: PhotoSelectionInput) {
+  return patchItem(id, { photoSelection: input });
+}
+
 export async function patchItem(
   id: string,
   patch: Partial<{
@@ -191,6 +202,7 @@ export async function patchItem(
     score: number;
     photoReview: WatchPhoto[];
     oakCoverUrl: string;
+    photoSelection: PhotoSelectionInput;
   }>,
 ) {
   const { item } = await request<{ item: any }>(
@@ -202,6 +214,15 @@ export async function patchItem(
     true,
   );
   return item;
+}
+
+export async function checkPhotoSource(id: string) {
+  return request<{
+    status: 'current' | 'changed' | 'unavailable' | 'unknown';
+    photosChanged?: boolean;
+    priceChanged?: boolean;
+    checkedAt: string;
+  }>(`/api/jobs/ingest?itemId=${encodeURIComponent(id)}`, { method: 'GET' }, true);
 }
 
 export async function runIngest() {

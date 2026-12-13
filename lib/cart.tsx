@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchItem } from './api';
-import { cartTotalPence, reconcileCart, removeVerifiedPaidItems, restoreCart, type CartLine } from './cart-pricing';
+import { cartTotalPence, reconcileCart, removeVerifiedPaidItems, restoreCart, serializeCart, type CartLine } from './cart-pricing';
 export type { CartLine } from './cart-pricing';
 
 type CartState = { lines: CartLine[] };
@@ -31,7 +31,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   stateRef.current = state;
   const refreshRef = useRef<Promise<{ lines: CartLine[]; changed: boolean; ready: boolean }> | null>(null);
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    try { localStorage.setItem(STORAGE_KEY, serializeCart(state.lines)); }
     catch { /* A server-side checkout remains blocked if its retry key cannot persist. */ }
   }, [state]);
 

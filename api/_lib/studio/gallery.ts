@@ -2,6 +2,7 @@ import { Category, PublishState } from '../../../types.js';
 import { oakSourceUrl, photoHashPattern, studioItemPattern, watchPhotoUrls } from '../../../lib/watch-photos.js';
 import { signStudioProof, verifyStudioProof, signEspressoApproval, verifyEspressoApproval } from '../auth.js';
 import { getItemById, getSupabase, saveOakPhoto } from '../db.js';
+import { suitable, withPhotoSelections, matchesPublishedCover } from '../photo-selection.js';
 import { json } from '../respond.js';
 import { digest, loadSource } from './images.js';
 import type { PhotographManifest } from './photograph.js';
@@ -108,6 +109,7 @@ export async function releaseEspressoCover(approval: unknown) {
   const linked = await inventoryStudioSource(itemId, url);
   if (![PublishState.DRAFT, PublishState.PUBLISHED].includes(linked.item.publishStatus) ||
       !linked.item.titleBoutique?.trim() || !linked.item.description?.trim()) throw Error('INVALID_STUDIO_LISTING');
+  if (!suitable((await withPhotoSelections([linked.item]))[0], linked.url)) throw Error('REVIEW_REQUIRED');
   if ((await loadSource(linked.source)).sha256 !== sourceSha256) throw Error('SOURCE_CHANGED');
   const current = linked.item.espressoRelease;
   if (current?.webSha256 === webSha256 && current.sourceSha256 === sourceSha256 &&
@@ -163,6 +165,9 @@ export async function serveOakPhoto(itemId: unknown, hash: unknown, admin: boole
     const internal = admin && item?.oakPhotoReview?.some(photo =>
       photo.oak?.itemId === itemId && photo.oak.outputSha256 === hash);
     if (!published && !internal) return json(res, 404, { error: 'NOT_FOUND' });
+    if (!admin && (!item || !matchesPublishedCover((await withPhotoSelections([item]))[0]))) {
+      return json(res, 404, { error: 'NOT_FOUND' });
+    }
     const png = await readOakPhoto(itemId, hash);
     res.statusCode = 200;
     res.setHeader('Content-Type', 'image/png');

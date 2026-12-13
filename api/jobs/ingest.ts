@@ -1,17 +1,41 @@
 import { json, methodNotAllowed, readJson } from '../_lib/respond.js';
 import { requireAdmin } from '../_lib/auth.js';
-import { getSettings, listItems, upsertItems, withdrawSourceItems, log } from '../_lib/db.js';
+import { getItemById, getSettings, listItems, upsertItems, withdrawSourceItems, log } from '../_lib/db.js';
 import { Category, PublishState } from '../../types.js';
 import { EbayClient } from '../../server/ebay.js';
 import { meetsRefreshPolicy, planInventoryRefresh } from '../../server/inventory-refresh.js';
 
 export default async function handler(req: any, res: any) {
-  if (req.method !== 'POST') {
-    return methodNotAllowed(res, ['POST']);
+  if (req.method !== 'POST' && req.method !== 'GET') {
+    return methodNotAllowed(res, ['GET', 'POST']);
   }
 
   const ok = await requireAdmin(req, res);
   if (!ok) return;
+
+  // A single, read-only seller lookup while selecting photos. The browser
+  // cannot choose an arbitrary eBay ID or trigger a refresh through this path.
+  if (req.method === 'GET') {
+    const id = req.query?.itemId;
+    if (typeof id !== 'string' || !id || id.length > 100) return json(res, 400, { error: 'BAD_REQUEST' });
+    let item;
+    try { item = await getItemById(id); }
+    catch { return json(res, 503, { error: 'INVENTORY_UNAVAILABLE' }); }
+    if (!item || item.status !== 'ACTIVE' || item.category !== Category.WATCH) {
+      return json(res, 404, { error: 'NOT_FOUND' });
+    }
+    const checkedAt = new Date().toISOString();
+    try {
+      const source = await new EbayClient().getSourceItem(item.ebayItemId, Category.WATCH);
+      if (!source) return json(res, 200, { status: 'unavailable', checkedAt });
+      const photosChanged = JSON.stringify(source.imageUrls) !== JSON.stringify(item.imageUrls);
+      const priceChanged = source.priceGbp !== item.priceGbp || source.shippingGbp !== item.shippingGbp;
+      const changed = photosChanged || priceChanged || item.sellerName !== source.sellerName || item.titleRaw !== source.titleRaw;
+      return json(res, 200, { status: changed ? 'changed' : 'current', photosChanged, priceChanged, checkedAt });
+    } catch {
+      return json(res, 200, { status: 'unknown', checkedAt });
+    }
+  }
 
   let body: any;
   try { body = await readJson(req); }
