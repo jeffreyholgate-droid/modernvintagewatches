@@ -15,7 +15,7 @@ export type RetailScan = { offers: RetailOffer[]; complete: boolean; issue?: str
 export type RetailQueue = {
   summary?: { checked: number; accepted: number; skipped: number };
   offers: Array<RetailOffer & {
-    id: string; channel: string; retailPricePence: number | null; passesMargin: boolean; stale: boolean;
+    id: string; channel: string; retailPricePence: number | null; passesMargin: boolean; stale: boolean; priority: boolean;
   }>;
-  sources: Array<{ id: string; name: string; url?: string; mode?: 'scan' | 'feed' | 'import'; checkedAt?: string; complete?: boolean; issue?: string; checked?: number; accepted?: number }>;
+  sources: Array<{ id: string; name: string; url?: string; mode?: 'scan' | 'feed' | 'import'; checkedAt?: string; complete?: boolean; issue?: string; checked?: number; accepted?: number; priority?: number; setup?: string; programme?: string }>;
 };

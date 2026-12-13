@@ -1,5 +1,24 @@
 import type { RetailOffer } from './types.js';
 
+// Both thresholds are inclusive, independent of display rounding.
+export function priorityDiscount(pricePence: number, rrpPence: number) {
+  return qualifyingDiscount(pricePence,rrpPence) && pricePence * 100 <= rrpPence * 60;
+}
+
+type RankedOffer = { stale:boolean; pricePence:number; rrpPence:number; passesMargin:boolean; rrpConflict?:boolean };
+export function priorityOrder(a: RankedOffer, b: RankedOffer) {
+  return Number(a.stale) - Number(b.stale)
+    || Number(priorityDiscount(b.pricePence,b.rrpPence)) - Number(priorityDiscount(a.pricePence,a.rrpPence))
+    || Number(b.passesMargin) - Number(a.passesMargin)
+    || Number(!!a.rrpConflict) - Number(!!b.rrpConflict)
+    || a.pricePence / a.rrpPence - b.pricePence / b.rrpPence;
+}
+
+export const refreshIntervalMs = 12 * 3600_000;
+export function checkDue(checkedAt?:string, now=Date.now()) {
+  return !checkedAt || !Number.isFinite(Date.parse(checkedAt)) || now-Date.parse(checkedAt)>=refreshIntervalMs;
+}
+
 export const qualifyingDiscount = (pricePence: number, rrpPence: number) =>
   [pricePence, rrpPence].every(p => Number.isSafeInteger(p) && p >= 50 && p <= 99_999_999)
   && pricePence * 100 <= rrpPence * 85;

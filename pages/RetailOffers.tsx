@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { addRetailOffer, fetchRetailOffers, hasToken, importRetailCSV, scanRetailOffers } from '../lib/api';
 import { formatPence } from '../lib/cart-pricing';
-import { cleanOffer, pence, productLink, qualifyingDiscount } from '../server/retailers/policy';
+import { checkDue, cleanOffer, pence, priorityOrder, productLink, qualifyingDiscount } from '../server/retailers/policy';
 import type { RetailEntry, RetailQueue } from '../server/retailers/types';
 import './retail-offers.css';
 
@@ -10,7 +10,7 @@ type Source = RetailQueue['sources'][number];
 type Offer = RetailQueue['offers'][number];
 type Editor = 'manual' | 'csv';
 const header = 'retailer,url,title,reference,price_gbp,rrp_gbp,rrp_evidence,in_stock,condition';
-const modes = { scan: 'Website scan', feed: 'Retailer feed', import: 'Import only' };
+const modes = { scan: 'Website scan', feed: 'Retailer feed', import: 'Feed needed' };
 const states = { all: 'All offers', margin: 'Meets target', conflict: 'Verify RRP', blocked: 'Check pricing', stale: 'Recheck stock and price' };
 const pageSize = 25;
 
@@ -65,7 +65,8 @@ function errorText(error: unknown) {
 }
 
 function sourceStatus(source: Source) {
-  const counts = source.checked != null ? `${source.checked} checked · ${source.accepted ?? 0} accepted` : '';
+  if (!isConnected(source) && source.setup) return source.setup;
+  const counts = source.checked != null ? `${source.checked} checked · ${source.accepted ?? 0} accepted · ${source.priority ?? 0} priority` : '';
   const status = source.issue || (source.complete === false ? 'Partial results' : '');
   return [counts, status].filter(Boolean).join(' · ') ||
     (isConnected(source) ? 'No scan recorded yet.' : 'Add a verified offer or import a CSV.');
@@ -187,16 +188,20 @@ function OfferEditor({ mode, onClose, onSave, retailers }: {
 
 function OfferTable({ offers }: { offers: Offer[] }) {
   const [filter, setFilter] = useState<keyof typeof states>('all');
+  const [priorityOnly,setPriorityOnly]=useState(false);
   const [retailer, setRetailer] = useState('');
   const [query, setQuery] = useState('');
-  const [order, setOrder] = useState('discount');
+  const [order, setOrder] = useState('priority');
   const [page, setPage] = useState(0);
   const names = [...new Set(offers.map(item => item.retailer))].sort();
   const search = query.trim().toLowerCase();
-  const matched = offers.filter(item => (!retailer || item.retailer === retailer) &&
+  const available = offers.filter(item => (!retailer || item.retailer === retailer) &&
     [item.title, item.retailer, item.reference].join(' ').toLowerCase().includes(search));
+  const priority = available.filter(item=>item.priority);
+  const matched = priorityOnly ? priority : available;
   const filtered = matched.filter(item => filter === 'all' || state(item) === filter).sort((a, b) =>
-    order === 'newest' ? Date.parse(b.checkedAt) - Date.parse(a.checkedAt)
+    order === 'priority' ? priorityOrder(a,b)
+      : order === 'newest' ? Date.parse(b.checkedAt) - Date.parse(a.checkedAt)
       : order === 'price' ? a.pricePence - b.pricePence
       : a.pricePence / a.rrpPence - b.pricePence / b.rrpPence);
   const start = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1)) * pageSize;
@@ -212,15 +217,20 @@ function OfferTable({ offers }: { offers: Offer[] }) {
           {names.map(value => <option key={value}>{value}</option>)}
         </select>
         <select value={order} aria-label="Sort offers" onChange={e => { setOrder(e.target.value); setPage(0); }}>
-          <option value="discount">Highest discount</option><option value="newest">Latest check</option><option value="price">Lowest sale price</option>
+          <option value="priority">40%+ first</option><option value="discount">Highest discount</option><option value="newest">Latest check</option><option value="price">Lowest sale price</option>
         </select>
       </div>}
     </div>
     <p>MVW estimates include the standard margin and delivery allowance. Check inbound postage separately. The target keeps the MVW price at least 15% below RRP.</p>
     {offers.length > 0 && <div role="group" aria-label="Filter by review status" className="ro-filters">
+      <button type="button" className="ro-priority" aria-pressed={priorityOnly}
+        onClick={()=>{setPriorityOnly(!priorityOnly);setFilter('all');setPage(0);}}>
+        40%+ only <span>{priority.length}</span>
+      </button>
       {(Object.keys(states) as Array<keyof typeof states>).map(key =>
-        <button key={key} type="button" aria-pressed={filter === key} onClick={() => { setFilter(key); setPage(0); }}>
-          {states[key]} <span>{key === 'all' ? matched.length : matched.filter(item => state(item) === key).length}</span>
+        <button key={key} type="button" aria-pressed={filter === key && (key !== 'all' || !priorityOnly)}
+          onClick={() => { if(key==='all')setPriorityOnly(false);setFilter(key); setPage(0); }}>
+          {states[key]} <span>{key === 'all' ? available.length : matched.filter(item => state(item) === key).length}</span>
         </button>)}
     </div>}
     {rows.length ? <table className="ro-offers">
@@ -229,7 +239,7 @@ function OfferTable({ offers }: { offers: Offer[] }) {
         const link = safeUrl(item.url);
         const status = state(item);
         const price = item.retailPricePence;
-        return <tr key={item.id}>
+        return <tr key={item.id} data-priority={item.priority?'yes':'no'}>
           <td>
             <strong>{item.title}</strong>
             {item.reference && <small>Ref. {item.reference}</small>}
@@ -239,6 +249,7 @@ function OfferTable({ offers }: { offers: Offer[] }) {
           <td data-label="Retailer price">
             <b>{formatPence(item.pricePence)}</b>
             <small>{discount(item.pricePence, item.rrpPence)}% off RRP</small>
+            {item.priority && <span className="ro-flag">40%+ priority</span>}
           </td>
           <td data-label="RRP">{formatPence(item.rrpPence)}
             {item.rrpConflict && <small>Confirm conflicting RRP</small>}
@@ -255,7 +266,7 @@ function OfferTable({ offers }: { offers: Offer[] }) {
         </tr>;
       })}</tbody>
     </table> : <div className="ro-empty">{offers.length
-      ? <><p>No offers match your filters.</p><button className="ro-link" onClick={() => { setQuery(''); setRetailer(''); setFilter('all'); setPage(0); }}>Clear filters</button></>
+      ? <><p>No offers match your filters.</p><button className="ro-link" onClick={() => { setQuery(''); setRetailer(''); setPriorityOnly(false); setFilter('all'); setPage(0); }}>Clear filters</button></>
       : <><strong>No offers saved yet</strong><p>Choose a retailer above or import verified sale prices.</p></>}</div>}
     {filtered.length > pageSize && <div className="ro-row">
       <button className="ro-button" disabled={start === 0} onClick={() => setPage(start / pageSize - 1)}>Previous</button>
@@ -276,6 +287,8 @@ export default function RetailOffers() {
   const connected = sources.filter(isConnected);
   const source = sources.find(s => s.id === sourceId) ?? connected[0] ?? sources[0];
   const requestId = useRef(0);
+  const lastAutoAttempt = useRef(0);
+  const stopBatch = useRef(false);
 
   function showResults(result: RetailQueue, action: 'load' | 'scan' | Editor) {
     setQueue(result); setError(''); setEditor(null);
@@ -289,19 +302,23 @@ export default function RetailOffers() {
     setNotice(message && counts ? `${message} ${counts.checked} checked · ${counts.accepted} accepted · ${counts.skipped} skipped` : message);
   }
 
-  async function scanAll() {
-    if (busy || !connected.length) return;
+  async function scanAll(automatic=false) {
+    const pending = automatic ? connected.filter(s=>checkDue(s.checkedAt)) : connected;
+    if (busy || !pending.length) return;
+    stopBatch.current=false;
+    lastAutoAttempt.current=Date.now();
     const id = ++requestId.current;
     setBusy('batch'); setError('');
     let checked = 0, accepted = 0;
     const incomplete: string[] = [];
     const failures: string[] = [];
     try {
-      for (const [index, current] of connected.entries()) {
+      for (const [index, current] of pending.entries()) {
+        if (stopBatch.current) { setNotice('Checks stopped. Completed results have been saved.');return; }
         if (id !== requestId.current || !hasToken()) return;
-        setNotice(`Checking ${index + 1} of ${connected.length} · ${current.name}`);
+        setNotice(`Checking ${index + 1} of ${pending.length} · ${current.name}`);
         try {
-          const next = await scanRetailOffers(current.id);
+          const next = await scanRetailOffers(current.id,automatic);
           if (id !== requestId.current) return;
           setQueue(next);
           const scanned = next.sources.find(entry => entry.id === current.id);
@@ -313,7 +330,7 @@ export default function RetailOffers() {
         }
       }
       if (id !== requestId.current) return;
-      const messages = [`${checked} checked · ${accepted} accepted across ${connected.length} connected sources.`];
+      const messages = [`${checked} checked · ${accepted} accepted across ${pending.length} connected sources.`];
       if (incomplete.length) messages.push(`Partial coverage for ${incomplete.join(', ')}. See Source coverage for details.`);
       setNotice(messages.join(' '));
       if (failures.length) setError(`Could not confirm results for ${failures.join(', ')}. Reload the queue before retrying.`);
@@ -339,6 +356,23 @@ export default function RetailOffers() {
     return () => { requestId.current++; };
   }, []);
 
+  // Opening the private page checks overdue sources. Skip hidden tabs, the
+  // import dialog and manual checks. Limit retries after a network failure.
+  useEffect(()=>{
+    if(!queue || editor || busy) return;
+    const run=()=>{
+      if(!document.hidden && hasToken() && Date.now()-lastAutoAttempt.current>=15*60_000)
+        void scanAll(true);
+    };
+    const first=window.setTimeout(run,500);
+    const timer=window.setInterval(run,15*60_000);
+    document.addEventListener('visibilitychange',run);
+    return ()=>{
+      window.clearTimeout(first);window.clearInterval(timer);
+      document.removeEventListener('visibilitychange',run);
+    };
+  },[queue,editor,busy]);
+
   return <div className="retail-offers">
     <div className="ro-wrap">
       <div className="ro-row">
@@ -347,7 +381,7 @@ export default function RetailOffers() {
       </div>
       <header className="ro-row">
         <div><h1>New watch offers</h1>
-          <p>Find brand-new watches in stock at UK retailers for at least 15% off the recommended retail price.</p>
+          <p>New watches from UK retailers at least 15% below RRP. Offers of 40% or more appear first.</p>
         </div>
         <div className="ro-tools">
           <button type="button" className="ro-button" disabled={!!busy || !queue} onClick={() => setEditor('csv')}>Import CSV</button>
@@ -373,17 +407,20 @@ export default function RetailOffers() {
                   <button type="button" className="ro-button ro-primary" disabled={!!busy}
                     onClick={() => refresh(source.id)}>{busy === 'scan' ? 'Scanning…' : 'Scan retailer'}</button>}
                 {connected.length > 0 && <button type="button" className="ro-button" disabled={!!busy}
-                  onClick={scanAll}>{busy === 'batch' ? 'Checking sources…' : 'Check connected sources'}</button>}
+                  onClick={()=>scanAll()}>{busy === 'batch' ? 'Checking sources…' : 'Check connected sources'}</button>}
+                {busy==='batch' && <button type="button" className="ro-link" onClick={()=>{stopBatch.current=true;}}>Stop after this check</button>}
               </div>
             </div>
             {(!notice && (source.issue || source.complete === false)) || !isConnected(source)
               ? <p className="ro-note">{sourceStatus(source)}</p> : null}
+            <p>Connected sources refresh automatically when this page is open and the last check was at least 12 hours ago.</p>
             <details>
-              <summary>Source coverage · {connected.length} connected · {sources.length - connected.length} import only</summary>
+              <summary>Source coverage · {connected.length} configured · {sources.length - connected.length} need a feed</summary>
               <p>Use each search link to find other sale pages. Check the RRP and stock on the product page before importing a result.</p>
               <div className="ro-scroll"><table>
                 <thead><tr><th>Retailer</th><th>Method</th><th>Last check</th><th>Results</th><th>Search</th></tr></thead>
-                <tbody>{sources.map(s => <tr key={s.id}><td><RetailLink source={s} /></td><td>{modes[s.mode ?? 'import']}</td>
+                <tbody>{sources.map(s => <tr key={s.id}><td><RetailLink source={s} /></td><td>{modes[s.mode ?? 'import']}
+                  {s.programme && <small><a className="ro-link" href={s.programme} target="_blank" rel="noopener noreferrer">Partner programme ↗︎</a></small>}</td>
                   <td>{checkedAt(s.checkedAt)}</td><td>{sourceStatus(s)}</td><td><FindSale source={s} /></td></tr>)}</tbody>
               </table></div>
             </details>

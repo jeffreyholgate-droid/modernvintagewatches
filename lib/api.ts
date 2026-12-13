@@ -243,7 +243,7 @@ function retailRequest(body?: object) {
   return request<RetailQueue>('/api/jobs/ingest?channel=retail', init, true);
 }
 export const fetchRetailOffers = () => retailRequest();
-export const scanRetailOffers = (source: string) => retailRequest({ action: 'scan', source });
+export const scanRetailOffers = (source: string, automatic = false) => retailRequest({ action: 'scan', source, automatic });
 export const addRetailOffer = (offer: RetailEntry) => retailRequest({ action: 'add', offer });
 export const importRetailCSV = (csv: string) => retailRequest({ action: 'csv', csv });
 

@@ -87,7 +87,7 @@ const AdminDashboard: React.FC = () => {
           <h4 className="text-[11px] font-bold uppercase tracking-widest text-white">Getting Started</h4>
           <p className="text-xs text-stone-500 leading-relaxed max-w-2xl">
             Review eBay imports in the <Link className="underline text-stone-300" to="/admin/inventory">Curation Queue</Link>.
-            {' '}Check the source photos before drafting. For new watches, open New watch offers to find retailer discounts of at least 15% off RRP.
+            {' '}Check the source photos before drafting. New watch offers start at 15% off RRP, with priority for savings of 40% or more.
           </p>
         </div>
       </div>

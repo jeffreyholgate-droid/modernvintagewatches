@@ -1,5 +1,18 @@
 # Approved new-watch feeds
 
+## Automatic downloads
+
+Every directory entry can use a dedicated retailer feed on subsequent scans. Keep `MVW_RETAIL_CONNECTIONS` in the server's **preview** environment. Its value is a JSON object keyed by retailer ID as defined in `server/retailers/directory.ts`. Configure only feeds that the business may use for this purpose. A programme listing or ordinary affiliate membership alone does not establish that permission.
+
+* Supply `commercialUseApproved` as the boolean true, `format` as `mvw` and `url` as the authorised HTTPS URL on the retailer's directory hostname, its bare domain or its feeds subdomain. The response must be a fresh single-merchant JSON snapshot using the contract below with a matching retailer name on every row.
+* For a legacy Awin CSV, use `format` of `awin`, the authorised `merchantId` as a string, `commercialUseApproved` as true and the full **secret** download link from [Create-a-Feed](https://help.awin.com/developers/docs/downloading-feeds-using-create-a-feed) as `url`. Use one UK merchant per link on productdata.awin.com. Keep it out of Git, client code, reports and logs. These URLs contain a data feed key.
+* Request UTF-8 CSV with commas, double quotes, no compression and UTC timestamps. Required columns are `merchant_id,merchant_product_id,merchant_deep_link,product_name,merchant_category,search_price,rrp_price,currency,condition,in_stock,last_updated`. Add model_number, product_type, stock_quantity, stock_status, pre_order, is_for_sale, valid_from and valid_to when available. Use a watch-specific feed under 4 MB and up to 10,000 rows. The original retailer URLs, explicit RRP, new condition and in-stock flags must be present. A missing price field cannot be replaced by an old sale price.
+* Verified programme identifiers include [Beaverbrooks](https://ui.awin.com/merchant-profile/5856), [Chisholm Hunter](https://ui.awin.com/merchant-profile/16071), [Goldsmiths](https://ui.awin.com/merchant-profile/2174), [Mappin & Webb](https://ui.awin.com/merchant-profile/11017) and [The Jewel Hut](https://ui.awin.com/merchant-profile/4277). Programme availability and approved usage must be confirmed for MVW.
+
+Deploy the preview, select the retailer in **New watch offers**, and check the count, evidence and timestamps with **Scan retailer**. A live feed takes precedence over a public scanner for that retailer. Remove the connection and redeploy to revert. Failed checks mark missing offers stale. Feed downloads reject redirects and never fetch product URLs supplied in the records.
+
+## Existing snapshot imports
+
 Use this import for a supplier's authorised comparison data. It reads a server-side snapshot, so a scan does not visit retailer sites, download images, sign in, place orders or publish products. Each accepted offer remains a private research candidate. An active offer does not establish permission to resell, copy photographs or represent MVW as a brand dealer.
 
 ## Configuration

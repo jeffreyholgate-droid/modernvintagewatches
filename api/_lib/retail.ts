@@ -4,7 +4,11 @@ import { getSettings, getSupabase } from './db.js';
 import { json, readJson } from './respond.js';
 import { pricingForItem } from './pricing.js';
 import { directory } from '../../server/retailers/directory.js';
-import { cleanOffer, qualifyingDiscount, readRetailCSV } from '../../server/retailers/policy.js';
+import { checkDue, cleanOffer, priorityDiscount, priorityOrder, qualifyingDiscount, readRetailCSV } from '../../server/retailers/policy.js';
+import { merchantFeeds, sourceAccess } from '../../server/retailers/merchant-feeds.js';
+import { retailerReader } from '../../server/retailers/retail-read.js';
+import { specialistUK } from '../../server/retailers/specialist-uk.js';
+import { shopifyUK } from '../../server/retailers/shopify-uk.js';
 import { scanJura } from '../../server/retailers/jura.js';
 import { scanHinds } from '../../server/retailers/hinds.js';
 import { scanWatchSource } from '../../server/retailers/watch-source.js';
@@ -15,15 +19,29 @@ import type { RetailScan, RetailQueue, RetailOffer } from '../../server/retailer
 const prefix = 'retail-watch:v1:';
 const linkId = (url: string) => createHash('sha256').update(url).digest('hex');
 const expiry = 24 * 3600_000;
-type Snapshot = RetailScan & { revision: string; checkedAt: string; accepted: number };
+type Snapshot = RetailScan & { revision: string; checkedAt: string; accepted: number; unconfirmed?: string[] };
 type Book = Map<string, Snapshot>;
 const local: Book = new Map();
 type Scanner = () => Promise<RetailScan>;
 function connected() {
   const entries = new Map<string, Scanner>([['watch-source', scanWatchSource], ['jura', scanJura], ['hinds', scanHinds]]);
+  for (const [id,scan] of Object.entries({...specialistUK,...shopifyUK})) {
+    entries.set(id, async () => {
+      try { return await scan(retailerReader(id)); }
+      catch (e) {
+        const reason=e instanceof Error ? e.message : '';
+        const issue=reason==='RETAIL_DENIED'||reason==='RETAIL_ROBOTS'
+          ? 'Site access restricted. An authorised feed is needed.'
+          : 'Could not confirm the UK catalogue. No new prices verified.';
+        return {offers:[],checked:0,complete:false,issue};
+      }
+    });
+  }
   if (process.env.BEAVERBROOKS_FEED_JSON) entries.set('beaverbrooks', scanBeaverbrooks);
   if (process.env.MVW_RETAIL_FEED_JSON) entries.set('approved', scanApprovedFeed);
-  return entries;
+  const feeds=merchantFeeds();
+  for(const [id,feed] of feeds) if('run' in feed) entries.set(id,feed.run);
+  return {entries,feeds};
 }
 
 // This is private acquisition research. Keep it out of eBay inventory, the
@@ -56,10 +74,13 @@ async function save(id: string, next: Snapshot, previous?: Snapshot) {
 }
 
 function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): RetailQueue {
-  const scanners = connected();
-  const sources: RetailQueue['sources'] = directory.map(source => ({
-    ...source, mode: scanners.has(source.id) ? source.id === 'beaverbrooks' ? 'feed' : 'scan' : 'import',
-  }));
+  const {entries:scanners,feeds} = connected();
+  const sources: RetailQueue['sources'] = directory.map(source => {
+    const feed=feeds.get(source.id);
+    if(scanners.has(source.id)) return {...source, mode:source.id==='beaverbrooks'||(feed && 'run' in feed)?'feed':'scan'};
+    const access=sourceAccess(source.id);
+    return {...source,mode:'import',...access,setup:feed && 'problem' in feed?feed.problem:access.setup};
+  });
   if (scanners.has('approved') || book.has('approved'))
     sources.push({id:'approved', name:'Approved merchant feeds',mode:scanners.has('approved')?'feed':'import'});
   for (const source of sources) {
@@ -69,23 +90,28 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
   }
   const byLink = new Map<string, RetailQueue['offers'][number]>();
   for (const [channel, snapshot] of book) {
+    const missing=new Set(snapshot.unconfirmed);
     for (const item of snapshot.offers) {
       const offer = cleanOffer(item);
       if (!offer || !qualifyingDiscount(offer.pricePence,offer.rrpPence)) continue;
       const id = linkId(offer.url);
       const prior = byLink.get(id);
       if (prior && prior.checkedAt >= offer.checkedAt) continue;
-      const stale = (!snapshot.complete && offer.checkedAt < snapshot.checkedAt) ||
-        Date.now()-Date.parse(offer.checkedAt)>expiry;
+      const stale = (channel!=='manual' && !scanners.has(channel)) ||
+        (!snapshot.complete && (snapshot.unconfirmed ? missing.has(id) : offer.checkedAt < snapshot.checkedAt)) ||
+        Date.now()-Date.parse(offer.checkedAt)>=expiry;
       let retailPricePence: number | null = null;
       try {
         retailPricePence = pricingForItem({ category:Category.WATCH, priceGbp:offer.pricePence/100,shippingGbp:0 },settings).retailPricePence;
       } catch { /* Leave a lead visible even if the price needs attention. */ }
       byLink.set(id,{...offer, channel, id, retailPricePence, stale,
+        priority: !stale && priorityDiscount(offer.pricePence,offer.rrpPence),
         passesMargin: !stale && !offer.rrpConflict && retailPricePence !== null && qualifyingDiscount(retailPricePence,offer.rrpPence)});
     }
   }
-  return {sources,offers:[...byLink.values()]};
+  const offers=[...byLink.values()].sort(priorityOrder);
+  for(const source of sources) source.priority=offers.filter(o=>o.priority && o.channel===source.id).length;
+  return {sources,offers};
 }
 
 export async function retailHandler(req: any, res: any) {
@@ -100,8 +126,10 @@ export async function retailHandler(req: any, res: any) {
     let result: RetailScan;
     const checkedAt = new Date().toISOString();
     if (action === 'scan') {
-      const run = connected().get(channel);
+      const run = connected().entries.get(channel);
       if (!run) return json(res,400,{error:'RETAIL_INVALID'});
+      if (body.automatic===true && !checkDue(previous?.checkedAt))
+        return json(res,200,queue(book,settings));
       result = await run();
     } else if (action === 'csv') {
       const rows = readRetailCSV(body.csv,checkedAt);
@@ -127,9 +155,10 @@ export async function retailHandler(req: any, res: any) {
       if (qualifyingDiscount(offer.pricePence,offer.rrpPence)) candidates.set(offer.url,offer);
     }
     if (action === 'csv' && !candidates.size) return json(res,400,{error:'RETAIL_INVALID_CSV'});
+    const unconfirmed = !result.complete ? [...retained.keys()].map(linkId) : undefined;
     for (const [url,offer] of candidates) retained.set(url,offer);
     const snapshot: Snapshot = { ...result,offers:[...retained.values()],accepted:candidates.size,
-      revision:randomUUID(),checkedAt };
+      revision:randomUUID(),checkedAt, unconfirmed };
     book.set(channel,snapshot);
     const data = queue(book,settings);
     data.summary = {checked:result.checked,accepted:candidates.size,skipped:result.checked-candidates.size};

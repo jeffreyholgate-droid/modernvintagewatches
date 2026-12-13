@@ -99,6 +99,12 @@
 .ro-tag { display: inline-block; padding: .2rem .5rem; border-radius: .3rem; font-size: .75rem; font-weight: 600; background: #fef3c7; color: #854d0e; }
 .ro-tag[data-status=margin], .ro-note[data-status=margin] { background: #d1fae5; color: #065f46; }
 .ro-tag[data-status=stale] { background: #ffe4e6; color: #881337; }
+.ro-flag { display: inline-block; margin-top: .35rem; font-weight: 650; font-size: .73rem; letter-spacing: .015em; color: #785121; }
+.ro-filters .ro-priority { border-color: #b69760; color: #79501b; background: #fffbef; }
+.ro-filters .ro-priority[aria-pressed=true] { color: #fff; background: #704918; }
+.ro-offers tr[data-priority=yes] { box-shadow: inset 3px 0 #b69760; background: #fffdf8; }
+.ro-scroll small { display: block; }
+@media (max-width:930px) { .ro-offers tr[data-priority=yes] {padding-inline: .75rem} }
 body:has(.retail-offers dialog[open]) { overflow: hidden; }
 .retail-offers dialog[open] {
   margin: auto;
