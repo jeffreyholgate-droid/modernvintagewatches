@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanOffer, pence, productLink, qualifyingDiscount, readRetailCSV } from '../server/retailers/policy.js';
-import { juraCards, juraDetail } from '../server/retailers/jura.js';
+import { isUkJuraMarket, juraCards, juraDetail } from '../server/retailers/jura.js';
 import { signAdminToken } from '../api/_lib/auth.js';
 import ingest from '../api/jobs/ingest.js';
 import collection from '../api/items.js';
@@ -44,6 +44,14 @@ test('CSV reads quoted commas, checks structure and limits, and does not convert
   assert.throws(()=>readRetailCSV(header+'\n"broken',now), /RETAIL_INVALID_CSV/);
   assert.throws(()=>readRetailCSV('wrong\n'+line,now), /RETAIL_INVALID_CSV/);
   assert.throws(()=>readRetailCSV(header+'\n'+(line+'\n').repeat(3001),now), /RETAIL_TOO_MANY/);
+});
+
+test('Jura rejects foreign market prices even if the same watch is displayed in pounds', () => {
+  const markup = 'Shopify.currency = {"active":"GBP","rate":"1.0"}; Shopify.country = "GB";';
+  assert.ok(isUkJuraMarket(markup));
+  assert.ok(!isUkJuraMarket(markup.replace('"GB"', '"US"')));
+  assert.ok(!isUkJuraMarket(markup.replace('GBP', 'EUR')));
+  assert.ok(!isUkJuraMarket('Shopify.currency = {"active":"GBP"};'));
 });
 
 test('Jura uses individual new-watch product, verified stock, matching RRP and matching GBP evidence', () => {

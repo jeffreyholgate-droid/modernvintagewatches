@@ -3,6 +3,12 @@ import { cleanOffer, pence, qualifyingDiscount } from './policy.js';
 
 const domain = 'https://www.jurawatches.co.uk';
 const sale = '/collections/watch-sale';
+// The same GBP prices vary by delivery market. Pin each request, then
+// independently check the market returned by the shop before reading prices.
+export function isUkJuraMarket(html: string) {
+  return /Shopify\.country\s*=\s*"GB"\s*;/.test(html)
+    && /Shopify\.currency\s*=\s*\{\s*"active"\s*:\s*"GBP"/.test(html);
+}
 const ignored = /(?:pre[- ]?(?:owned|loved|order)|used watch|ex[- ]?display|second[- ]?hand|shop soiled|open box|refurbish|strap only|watch strap|winder|trade in)/i;
 function plain(html: string) {
   return html.replace(/<[^>]*>/g, ' ').replace(/&amp;/gi, '&').replace(/&nbsp;/g,' ')
@@ -64,11 +70,14 @@ export async function scanJura(): Promise<RetailScan> {
   const deadline = Date.now() + 40_000;
   const read = async (path: string) => {
     if (Date.now() >= deadline) throw Error('TIME');
-    const response = await fetch(domain + path, {redirect:'error', headers: { 'user-agent':'MVW Watch Selection/1.0 (UK price research)' },
+    const url = new URL(path, domain);
+    if (path !== '/robots.txt') url.searchParams.set('country','GB');
+    const response = await fetch(url, {redirect:'error', headers: { 'user-agent':'MVW Watch Selection/1.0 (UK price research)', 'accept-language':'en-GB,en;q=0.9' },
       signal:AbortSignal.timeout(Math.max(1,Math.min(9000, deadline - Date.now()))) });
     if (!response.ok || Number(response.headers.get('content-length')) > 2_000_000) throw Error('UNAVAILABLE');
     const body = await response.text();
     if (body.length > 2_000_000) throw Error('TOO_LARGE');
+    if (path !== '/robots.txt' && !isUkJuraMarket(body)) throw Error('UK_MARKET');
     return body;
   };
   try {
@@ -86,7 +95,10 @@ export async function scanJura(): Promise<RetailScan> {
       }
     }
     return {offers,checked,complete:true};
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === 'UK_MARKET') {
+      return { offers, checked, complete:false, issue:'Jura could not confirm the UK price. Check the delivery country and RRP.' };
+    }
     return {offers,checked,complete:false,issue:'Jura Watches could not be checked in full. Recheck the sale and stock.'};
   }
 }
