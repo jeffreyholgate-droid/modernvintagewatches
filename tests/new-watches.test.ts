@@ -181,6 +181,64 @@ test('a complete feed refresh dropping stock removes the projection and allows w
   assert.equal((await retail(select(id, after.newPreview!.revision, null))).status, 200);
 });
 
+test('a larger preview can cross 30 selections without losing prior entries', async () => {
+  for(let n=0;n<32;n++){
+    const reference='AB-'+(700+n);
+    const {offer,revision}=await add('large-'+n,{reference});
+    const result=await retail(select(offer.id,revision,{...copy,reference}));
+    assert.equal(result.status,200);
+  }
+  const {watches}=await storefront();
+  assert.equal(watches.length,32);
+  assert.equal(watches[0].reference,'AB-700');
+  assert.equal(watches[31].reference,'AB-731');
+});
+
+test('private product refresh skips arbitrary links, hides failed stock checks and keeps unrelated imports intact', async () => {
+  const savedFetch=globalThis.fetch;
+  const url='https://www.fhinds.co.uk/Example-AB123-Automatic-Watch-W12345';
+  const product={...fixture,title:'Example AB-123 Automatic Watch',retailer:'F.Hinds',url};
+  const q=(await retail({action:'add',offer:product})).data as RetailQueue;
+  const id=q.offers.find(o=>o.url===url)!.id;
+  assert.equal((await retail(select(id,q.newPreview!.revision))).status,200);
+  const other=await add('unrelated',{retailer:'F.Hinds',reference:'CD-234'});
+  assert.equal((await retail(select(other.offer.id,other.revision,{...copy,reference:'CD-234'}))).status,200);
+  await retail({action:'add',offer:{...product,url:url.replace('W12345','W99999')}});
+  const scan={action:'scan',source:'manual'};
+  const urls:string[]=[];
+  let available=false;
+  globalThis.fetch=async input=>{
+    const target=String(input);
+    urls.push(target);
+    if(target.endsWith('/robots.txt')) return new Response('User-agent: *\nAllow: /');
+    const name=product.title+' - W12345';
+    const graph={'@type':'Product',sku:'W12345',name,offers:[{url,priceCurrency:'GBP',price:'550.00',
+      itemCondition:'NewCondition',availability:'https://schema.org/'+(available?'InStock':'OutOfStock')}]};
+    return new Response('<h1>'+name+'</h1><div class="prices-and-rating"><span class="price">£550.00</span>'+
+      '<span class="rrp-price">RRP £1,000.00</span></div><div class="product-rating"></div>'+
+      '<script type="application/ld+json">'+JSON.stringify(graph)+'</script>',{headers:{'content-type':'text/html'}});
+  };
+  try {
+    assert.equal((await retail(scan,false)).status,401);
+    process.env.VERCEL_ENV='production';
+    assert.equal((await retail(scan)).status,400);
+    process.env.VERCEL_ENV='preview';
+    assert.equal(urls.length,0);
+    const failed=await retail(scan);
+    assert.equal(failed.status,200);
+    assert.deepEqual(failed.data.summary,{checked:1,accepted:0,skipped:1});
+    assert.deepEqual(urls,['https://www.fhinds.co.uk/robots.txt',url]);
+    await add('unselected');
+    assert.deepEqual((await storefront()).watches.map((w:any)=>w.reference),['CD-234']);
+    available=true;
+    await retail({...scan,automatic:true});
+    assert.equal(urls.length,2);
+    const ok=await retail(scan);
+    assert.deepEqual(ok.data.summary,{checked:1,accepted:1,skipped:0});
+    assert.equal((await storefront()).watches.length,2);
+  } finally { globalThis.fetch=savedFetch; process.env.VERCEL_ENV='preview'; }
+});
+
 test('production and previews without an explicit storefront flag cannot serve or edit the release', async () => {
   const { offer, revision } = await add('isolated');
   const approved = await retail(select(offer.id, revision));

@@ -1,4 +1,4 @@
-import { canonical, matchesBrand, matchesReference } from '../../lib/new-watch-copy.js';
+import { canonical, matchesBrand, matchesReference, newWatchLimit as limit } from '../../lib/new-watch-copy.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { getSupabase } from './db.js';
 import { creamShopPreview } from './studio/preview-collection.js';
@@ -10,7 +10,6 @@ type Release = {revision:string; selections:Choice[]};
 const key='storefront-preview:new-watches:v1';
 const empty:Release={revision:'empty',selections:[]};
 let memory=empty;
-const limit=30;
 const digest=(offer:Offer)=>createHash('sha256').update(JSON.stringify([
   offer.id,offer.channel,offer.retailer,offer.title,offer.reference,offer.pricePence,
   offer.rrpPence,offer.retailPricePence,offer.condition,

@@ -9,6 +9,7 @@ import { directory } from '../../server/retailers/directory.js';
 import { checkDue, cleanOffer, priorityDiscount, priorityOrder, qualifyingDiscount, readRetailCSV } from '../../server/retailers/policy.js';
 import { merchantFeeds, sourceAccess } from '../../server/retailers/merchant-feeds.js';
 import { retailerReader } from '../../server/retailers/retail-read.js';
+import { checkPartner, checkProducts } from '../../server/retailers/recheck.js';
 import { specialistUK } from '../../server/retailers/specialist-uk.js';
 import { shopifyUK } from '../../server/retailers/shopify-uk.js';
 import { scanJura } from '../../server/retailers/jura.js';
@@ -21,7 +22,8 @@ import type { RetailScan, RetailQueue, RetailOffer } from '../../server/retailer
 const prefix = 'retail-watch:v1:';
 const linkId = (url: string) => createHash('sha256').update(url).digest('hex');
 const expiry = 24 * 3600_000;
-type Snapshot = RetailScan & { revision: string; checkedAt: string; accepted: number; unconfirmed?: string[] };
+type Snapshot = RetailScan & { revision: string; checkedAt: string; accepted: number; unconfirmed?: string[];
+  productCheck?: { checkedAt:string; checked:number; accepted:number; complete:boolean; issue?:string } };
 type Book = Map<string, Snapshot>;
 const local: Book = new Map();
 type Scanner = () => Promise<RetailScan>;
@@ -99,7 +101,7 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
       const id = linkId(offer.url);
       const prior = byLink.get(id);
       if (prior && prior.checkedAt >= offer.checkedAt) continue;
-      const stale = (channel!=='manual' && !scanners.has(channel)) ||
+      const stale = (channel==='manual' ? missing.has(id) : !scanners.has(channel)) ||
         (!snapshot.complete && (snapshot.unconfirmed ? missing.has(id) : offer.checkedAt < snapshot.checkedAt)) ||
         Date.now()-Date.parse(offer.checkedAt)>=expiry;
       let retailPricePence: number | null = null;
@@ -112,6 +114,9 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
     }
   }
   const offers=[...byLink.values()].sort(priorityOrder);
+  if(creamShopPreview() && offers.some(o=>o.channel==='manual' && checkPartner(o))) {
+    sources.push({id:'manual',name:'Selected product pages',mode:'scan',...book.get('manual')?.productCheck});
+  }
   for(const source of sources) source.priority=offers.filter(o=>o.priority && o.channel===source.id).length;
   return {sources,offers};
 }
@@ -119,6 +124,31 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
 async function withNewPreview(data:RetailQueue) {
   if(creamShopPreview()) data.newPreview=(await newWatchRelease(data.offers)).review;
   return data;
+}
+
+async function recheckSelections(book:Book,settings:Awaited<ReturnType<typeof getSettings>>,automatic:boolean) {
+  const prior=book.get('manual');
+  if(!creamShopPreview() || !prior) throw Error('RETAIL_INVALID');
+  const data=await withNewPreview(queue(book,settings));
+  if(automatic && !checkDue(prior.productCheck?.checkedAt)) return data;
+  const ids=new Set(data.newPreview?.selections.map(s=>s.offerId));
+  const rows=prior.offers.filter(o=>ids.has(linkId(o.url)) && checkPartner(o));
+  const {offers,attempted}=await checkProducts(rows);
+  const renewed=new Map(offers.map(o=>[o.url,o]));
+  const missing=new Set(prior.unconfirmed);
+  for(const url of attempted) {
+    if(renewed.has(url)) missing.delete(linkId(url));
+    else missing.add(linkId(url));
+  }
+  const checked=attempted.size,accepted=renewed.size;
+  const complete=accepted===rows.length;
+  const productCheck={checkedAt:new Date().toISOString(),checked,accepted,complete,
+    ...(!complete && {issue:`${checked-accepted} unconfirmed · ${rows.length-checked} pending. Review stock and pricing.`})};
+  const next:Snapshot={...prior,revision:randomUUID(),productCheck,unconfirmed:[...missing],
+    offers:prior.offers.map(o=>renewed.get(o.url)??o)};
+  await save('manual',next,prior);
+  book.set('manual',next);
+  return withNewPreview({...queue(book,settings),summary:{checked,accepted,skipped:checked-accepted}});
 }
 
 export async function newWatchCollection() {
@@ -140,6 +170,8 @@ export async function retailHandler(req: any, res: any) {
       return json(res,200,data);
     }
     const channel = action === 'scan' ? body.source : 'manual';
+    if(action==='scan' && channel==='manual')
+      return json(res,200,await recheckSelections(book,settings,body.automatic===true));
     const previous = book.get(channel);
     let result: RetailScan;
     const checkedAt = new Date().toISOString();
@@ -173,10 +205,12 @@ export async function retailHandler(req: any, res: any) {
       if (qualifyingDiscount(offer.pricePence,offer.rrpPence)) candidates.set(offer.url,offer);
     }
     if (action === 'csv' && !candidates.size) return json(res,400,{error:'RETAIL_INVALID_CSV'});
-    const unconfirmed = !result.complete ? [...retained.keys()].map(linkId) : undefined;
+    const refreshed=new Set([...candidates.keys()].map(linkId));
+    const unconfirmed = channel==='manual' ? previous?.unconfirmed?.filter(id=>!refreshed.has(id))
+      : !result.complete ? [...retained.keys()].map(linkId) : undefined;
     for (const [url,offer] of candidates) retained.set(url,offer);
     const snapshot: Snapshot = { ...result,offers:[...retained.values()],accepted:candidates.size,
-      revision:randomUUID(),checkedAt, unconfirmed };
+      revision:randomUUID(),checkedAt,unconfirmed,...(channel==='manual' && {productCheck:previous?.productCheck}) };
     book.set(channel,snapshot);
     const data = queue(book,settings);
     data.summary = {checked:result.checked,accepted:candidates.size,skipped:result.checked-candidates.size};

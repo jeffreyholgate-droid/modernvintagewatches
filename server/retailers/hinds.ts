@@ -1,9 +1,12 @@
 import type { RetailOffer, RetailScan } from './types.js';
+import { cleanOffer, qualifyingDiscount } from './policy.js';
 
 const origin = 'https://www.fhinds.co.uk';
 const sale = '/sale-and-offers/sale-and-offer-watches';
 const reject = /\b(?:pre[\s-]?(?:owned|loved|order)|used|unworn|ex[\s-]?display|display model|second[\s-]?hand|refurbished|sold out|out of stock|watch strap only|watch winder|gift set)\b/i;
-const pound = /<span class="price">\s*(?:£|&#163;|&pound;)([\d,.]+)\s*<\/span>\s*<span class="rrp-price">RRP(?:\s|&nbsp;)+(?:£|&#163;|&pound;)([\d,.]+)\s*<\/span>/i;
+// Both shops sometimes display a previous price between the sale price and RRP.
+// The previous price must never be used to calculate the discount.
+const pound = /<span class="price">\s*(?:£|&#163;|&pound;)([\d,.]+)\s*<\/span>\s*(?:<span class="was-price">\s*(?:£|&#163;|&pound;)[\d,.]+\s*<\/span>\s*)?<span class="rrp-price">RRP(?:\s|&nbsp;)+(?:£|&#163;|&pound;)([\d,.]+)\s*<\/span>/i;
 
 function pence(value: string) {
   if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/.test(value)) return 0;
@@ -33,16 +36,21 @@ function watchCards(page: string) {
   });
 }
 
-function verified(card: ReturnType<typeof watchCards>[number], html: string): RetailOffer | null {
-  const url = origin + card.path;
-  const priceArea = html.split('<div class="prices-and-rating">')[1]?.split('<div class="product-rating')[0];
-  const visible = prices(priceArea ?? '');
+function verified(card: ReturnType<typeof watchCards>[number], html: string, retailer = 'F.Hinds', visiblePage = html): RetailOffer | null {
+  const url = (retailer === 'Chapelle' ? 'https://www.chapelle.co.uk' : origin) + card.path;
+  const sections = visiblePage.split('<div class="prices-and-rating">');
+  if (sections.length !== 2) return null;
+  const priceArea = sections[1].split('<div class="product-rating')[0];
+  if (priceArea.split('class="price"').length !== 2 || priceArea.split('class="rrp-price"').length !== 2) return null;
+  const visible = prices(priceArea);
   if (!visible || visible.pricePence !== card.pricePence || visible.rrpPence !== card.rrpPence) return null;
+  let result: RetailOffer | null = null;
   for (const script of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi)) {
     let graph;
     try { graph = JSON.parse(script[1]); } catch { continue; }
     const products = [graph].flat().filter(row => row?.['@type'] === 'Product' && row.sku === card.sku);
-    if (products.length !== 1) continue;
+    if (!products.length) continue;
+    if (products.length !== 1 || result) return null;
     const product = products[0];
     const offer = Array.isArray(product.offers) && product.offers.length === 1 && product.offers[0];
     if (typeof product.name !== 'string' || product.name.length > 230 || /[<>]/.test(product.name) ||
@@ -52,9 +60,30 @@ function verified(card: ReturnType<typeof watchCards>[number], html: string): Re
         !/^https?:\/\/schema\.org\/InStock$/.test(offer.availability) ||
         pence(String(offer.price)) !== visible.pricePence) return null;
     const title = product.name.replace(/\s+-\s+W\d+$/i, '').trim();
-    return { retailer: 'F.Hinds', title, url, ...visible, checkedAt: new Date().toISOString(), inStock: true, condition: 'new' };
+    result = { retailer, title, url, ...visible, checkedAt: new Date().toISOString(), inStock: true, condition: 'new' };
   }
-  return null;
+  return result;
+}
+
+// Reconfirm a reviewed product against the same public page. Never silently
+// change the approved watch or its pricing when a seller updates the listing.
+export function recheckHinds(previous: RetailOffer, html: string): RetailOffer | null {
+  const shop = previous.retailer === 'F.Hinds' ? origin :
+    previous.retailer === 'Chapelle' ? 'https://www.chapelle.co.uk' : null;
+  if (!shop || !cleanOffer(previous) || previous.rrpConflict ||
+      !qualifyingDiscount(previous.pricePence, previous.rrpPence) ||
+      !previous.url.startsWith(shop + '/') || !previous.reference ||
+      !previous.title.split(/\s+/).includes(previous.reference)) return null;
+  const path = previous.url.slice(shop.length);
+  const sku = /^\/[a-z0-9-]+-(W\d{3,8})$/i.exec(path)?.[1];
+  if (!sku || !/-watch(?:-|$)/i.test(path)) return null;
+  const page = html.replace(/<!--[\s\S]*?-->/g, '');
+  const visible = page.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  const headings = [...visible.matchAll(/<h1\b[^>]*>([^<>]*)<\/h1>/gi)];
+  if (headings.length !== 1 || headings[0][1].trim() !== previous.title + ' - ' + sku) return null;
+  const fresh = verified({ ...previous, path, sku }, page, previous.retailer, visible);
+  if (!fresh || fresh.title !== previous.title || fresh.url !== previous.url) return null;
+  return { ...previous, checkedAt: fresh.checkedAt };
 }
 
 // Only the public, unfiltered sale and direct product pages are read.

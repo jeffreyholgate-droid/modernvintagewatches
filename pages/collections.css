@@ -7,6 +7,7 @@
 .shop-navigation a:focus-visible {outline:2px solid #867250;outline-offset:3px}
 .collection-empty {padding:5rem 1rem;text-align:center;background:#f8f7f4}
 .new-index {border-top:1px solid #dcd6cb}
+#watch-brand {max-width:min(13rem, 60vw);text-overflow:ellipsis}
 .new-caption,.new-price p,.new-brand {font-size:.65rem;letter-spacing:.19em;text-transform:uppercase}
 .new-caption {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.4rem 1rem;
   padding:1.15rem clamp(1.15rem,3vw,2.5rem);color:#544935;background:#f4f1ea}

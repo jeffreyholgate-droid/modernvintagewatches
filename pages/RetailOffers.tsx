@@ -1,4 +1,4 @@
-import { matchesBrand, matchesReference } from '../lib/new-watch-copy';
+import { matchesBrand, matchesReference, newWatchLimit } from '../lib/new-watch-copy';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { addRetailOffer, fetchRetailOffers, hasToken, importRetailCSV, scanRetailOffers, updateNewWatchPreview } from '../lib/api';
@@ -233,7 +233,7 @@ function PreviewEditor({ action, revision, onClose, onSave }: {
     } catch (caught) {
       const code = caught instanceof Error ? caught.message : '';
       setError(code === 'RETAIL_INVALID' ? 'Check the offer is still eligible and the reference is unique. Use plain text without prices or links.'
-        : code === 'RETAIL_TOO_MANY' ? 'The preview holds up to 30 watches. Remove one before adding another.'
+        : code === 'RETAIL_TOO_MANY' ? `The preview holds up to ${newWatchLimit} watches. Remove one before adding another.`
         : errorText(caught));
     } finally { setSaving(false); }
   }
@@ -539,7 +539,10 @@ export default function RetailOffers() {
             <Link className="ro-link" to="/new">View New watches</Link>
           </div>
           <p>Choose an offer marked “Meets target” to preview its text. Photos, orders and publication stay disabled.</p>
-          {queue.newPreview.selections.length > 0 && <ul className="ro-preview-list">
+          {queue.newPreview.selections.length > 0 && <details open={queue.newPreview.selections.length<=6}>
+            <summary className="ro-link">Review selection · {queue.newPreview.selections.filter(s=>s.shown).length} visible · {queue.newPreview.selections.filter(s=>!s.shown).length} hidden</summary>
+            <p>Choose “Selected product pages” to recheck supported F.Hinds, Chapelle, WATCHO and Rubicon watches. Other imports need a fresh manual check within 24 hours.</p>
+            <ul className="ro-preview-list">
             {queue.newPreview.selections.map(selection => {
               const offer = queue.offers.find(item => item.id === selection.offerId);
               return <li key={selection.offerId}>
@@ -558,7 +561,7 @@ export default function RetailOffers() {
                 </div>
               </li>;
             })}
-          </ul>}
+          </ul></details>}
         </section>}
         <OfferTable offers={queue.offers} preview={queue.newPreview} busy={!!busy}
           onSelect={offer => setPreviewAction({ kind: 'select', offer })} />

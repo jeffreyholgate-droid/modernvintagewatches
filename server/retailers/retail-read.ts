@@ -60,7 +60,7 @@ export function readRules(body:string) {
 // Only requests built by the server's individual adapters are permitted. Never
 // follow a product link to a second host or supply cookies or admin credentials.
 export function retailerReader(id:string, request=fetch):RetailRead {
-  const retailer = directory.find(x=>x.id===id);
+  const retailer = id==='rubicon' ? {url:'https://www.rubiconwatches.com/'} : directory.find(x=>x.id===id);
   if (!retailer) return fail('RETAIL_UNKNOWN');
   const origin = new URL(retailer.url).origin;
   const deadline = Date.now()+36000;

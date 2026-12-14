@@ -122,6 +122,41 @@ function detail(id: Source, retailer:string, card: Card, page: string): RetailOf
   return null;
 }
 
+// A reviewed watch may have moved off the first sale page. Only renew its
+// timestamp when the original product still matches the reviewed facts.
+export function recheckWatcho(previous: RetailOffer, html: string): RetailOffer | null {
+  const row = cleanOffer(previous);
+  if (!row || row.rrpConflict || previous.retailer !== 'WATCHO' || !previous.reference ||
+      !qualifyingDiscount(row.pricePence, row.rrpPence) || row.url !== previous.url ||
+      !/^https:\/\/www\.watcho\.co\.uk\/[Ww]atches\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\/?\.html|\/?)$/.test(row.url) ||
+      typeof html !== 'string') return null;
+
+  const page = strip(html);
+  // Reject mixed product/offer markup, even if the first value still agrees.
+  for (const field of ['<h1 class="productView-title', 'data-product-brand=', 'data-copy-ref=',
+    'property="og:url"', 'property="product:price:amount"', 'property="product:price:currency"',
+    'data-product-price-with-tax ', 'data-product-rrp-with-tax ', 'itemprop="availability"',
+    'itemprop="itemCondition"', 'class="add-to-cart-in-stock']) {
+    if (page.indexOf(field) !== page.lastIndexOf(field)) return null;
+  }
+  if (/itemprop="(?:currency|priceCurrency)"\s+content="(?!GBP")|itemprop="addressCountry"\s+content="(?!GB")/.test(page)) return null;
+  for (const [,amount] of page.matchAll(/itemprop="price"\s+content="([^"]*)"/g)) {
+    if (pence(amount) !== row.pricePence) return null;
+  }
+
+  // The stored title is deliberately just brand + reference. For these
+  // pages the URL slug also records the full model, size and colour.
+  const heading = /<h1 class="productView-title[^>]*>([^<]+)<(?:\/h1>|dd [^>]*data-product-mpn>)/.exec(page)?.[1];
+  const slug = row.url.replace(/\/?\.html$|\/$/, '').split('/').at(-1);
+  if (!heading || text(heading).toLowerCase().replace(/[^a-z0-9]+/g, '-') !== slug?.toLowerCase()) return null;
+  if (page.includes('data-product-mpn') &&
+      /data-copy-ref="[^"]+">\s*Ref:\s*([^<]+)<\/span>/.exec(page)?.[1].trim() !== previous.reference) return null;
+  const fresh = detail('watcho', row.retailer, row, page);
+  if (!fresh || fresh.title !== previous.title || fresh.reference !== previous.reference ||
+      fresh.rrpEvidence !== previous.rrpEvidence) return null;
+  return { ...previous, checkedAt: fresh.checkedAt };
+}
+
 function scan(id:Source) {
   return async (read: RetailRead): Promise<RetailScan> => {
     const source=directory.find(x=>x.id===id)!;

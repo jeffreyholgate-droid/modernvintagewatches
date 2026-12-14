@@ -23,18 +23,20 @@ export default function NewWatches(){
   },[attempt]);
 
   const q=searchable(filters.query);
-  const rows=items.filter(item=>searchable([item.brand,item.model,item.reference].join(' ')).includes(q));
+  const brands=[...new Set<string>(items.map(item=>item.brand))].sort((a,b)=>a.localeCompare(b,'en-GB'));
+  const rows=items.filter(item=>(!filters.brand||filters.brand===item.brand)
+    && searchable([item.brand,item.model,item.reference,item.note].join(' ')).includes(q));
   if(filters.sort!=='DEFAULT')rows.sort((a,b)=>filters.sort==='PRICE_ASC'?a.estimatePence-b.estimatePence:b.estimatePence-a.estimatePence);
 
   return <div className="bg-page pt-24">
-    <CollectionHeader isNew filters={filters} count={rows.length} ready={state==='ready'}/>
+    <CollectionHeader isNew filters={filters} count={rows.length} ready={state==='ready'} brands={brands}/>
     <section aria-label="New watch selection" className="max-w-7xl mx-auto px-6 pb-16">
       {state==='loading'?<p role="status" className="text-muted py-24">Loading watches…</p>
        :state==='error'?<div className="py-24" role="alert">
           <p className="text-muted">We couldn’t load the new watches.</p>
           <button className="mt-4 underline" onClick={()=>setAttempt(v=>v+1)}>Try again</button>
         </div>
-       :!rows.length?<EmptyCollection isNew hasWatches={!!items.length} clear={()=>filters.change('q','')}/>
+       :!rows.length?<EmptyCollection isNew hasWatches={!!items.length} clear={filters.clearSearch}/>
        :<>
         <div className="new-index">
           <div className="new-caption"><span>Collection preview</span><span>Unavailable to order</span></div>

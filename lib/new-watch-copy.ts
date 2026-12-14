@@ -1,4 +1,6 @@
 // Share identity checks between the curation form and the preview release.
+export const newWatchLimit = 100;
+
 function containsToken(title:string,value:string,code=false) {
   const escaped=value.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
   const token=code ? '[\\p{L}\\p{N}/_-]' : '[\\p{L}\\p{N}]';
