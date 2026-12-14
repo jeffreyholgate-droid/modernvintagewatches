@@ -104,6 +104,12 @@
 .ro-filters .ro-priority[aria-pressed=true] { color: #fff; background: #704918; }
 .ro-offers tr[data-priority=yes] { box-shadow: inset 3px 0 #b69760; background: #fffdf8; }
 .ro-scroll small { display: block; }
+.ro-preview-list li { display: flex; gap: 1rem; align-items: baseline; justify-content: space-between; padding-block: .9rem; border-top: 1px solid #e7e5e4; }
+.ro-preview-copy { min-width: 0; overflow-wrap: anywhere; }
+.ro-preview-copy p { margin-top: .45rem; }
+.ro-preview-actions { display: flex; flex-wrap: wrap; gap: .65rem; flex: none; }
+@media (max-width: 600px) { .ro-preview-list li { flex-direction: column; gap: .5rem; } }
+.ro-select-preview { margin-top: .6rem; text-align: left; }
 @media (max-width:930px) { .ro-offers tr[data-priority=yes] {padding-inline: .75rem} }
 body:has(.retail-offers dialog[open]) { overflow: hidden; }
 .retail-offers dialog[open] {

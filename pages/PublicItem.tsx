@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { fetchItem } from '../lib/api';
 import { useCart } from '../lib/cart';
 import { checkoutErrorMessage, checkoutNeedsPriceRefresh, requestCheckout } from '../lib/checkout';
@@ -10,6 +10,9 @@ import { WatchPhoto } from './WatchPhoto';
 
 const PublicItem: React.FC = () => {
   const { id } = useParams();
+  const location=useLocation();
+  const filters=typeof location.state?.collectionSearch==='string' && location.state.collectionSearch.startsWith('?')
+    ? location.state.collectionSearch : '';
   const cart = useCart();
   const [item, setItem] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -112,7 +115,7 @@ const PublicItem: React.FC = () => {
     <div className="bg-page min-h-screen pt-24">
       <div className="max-w-7xl mx-auto px-6 py-10">
         <nav className="text-[10px] uppercase tracking-[0.25em] text-muted">
-          <Link to="/" className="hover:text-black">Watches</Link>
+          <Link to={'/pre-owned'+filters} className="hover:text-black">Pre-owned watches</Link>
           <span className="mx-2">/</span>
           <span className="text-black">Watch details</span>
         </nav>

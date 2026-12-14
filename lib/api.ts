@@ -1,5 +1,5 @@
 import { PublishState } from "../types";
-import type { RetailEntry, RetailQueue } from "../server/retailers/types";
+import type { NewWatchCopy, RetailEntry, RetailQueue } from "../server/retailers/types";
 export type { RetailEntry, RetailQueue } from "../server/retailers/types";
 import type { PricingQuote } from "../api/_lib/pricing";
 import type {
@@ -157,6 +157,12 @@ export async function login(password: string): Promise<void> {
   setToken(token);
 }
 
+export async function fetchNewWatches(signal:AbortSignal) {
+  const {watches}=await request<{watches:import('../server/retailers/types').NewWatchListing[]}>(
+    '/api/items?collection=new', {method:'GET',signal}, false);
+  return watches;
+}
+
 export async function fetchPublicItems() {
   const { items } = await request<{ items: any[] }>(
     "/api/items",
@@ -246,6 +252,8 @@ export const fetchRetailOffers = () => retailRequest();
 export const scanRetailOffers = (source: string, automatic = false) => retailRequest({ action: 'scan', source, automatic });
 export const addRetailOffer = (offer: RetailEntry) => retailRequest({ action: 'add', offer });
 export const importRetailCSV = (csv: string) => retailRequest({ action: 'csv', csv });
+export const updateNewWatchPreview = (revision: string, offerId: string, selection: NewWatchCopy | null) =>
+  retailRequest({ action: 'newPreview', revision, offerId, selection });
 
 export async function runCurate(id: string) {
   const { item } = await request<{ ok: boolean; item: any }>(

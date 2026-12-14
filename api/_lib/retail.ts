@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Category } from '../../types.js';
 import { getSettings, getSupabase } from './db.js';
+import { creamShopPreview } from './studio/preview-collection.js';
+import { newWatchRelease, setNewPreview } from './new-watches.js';
 import { json, readJson } from './respond.js';
 import { pricingForItem } from './pricing.js';
 import { directory } from '../../server/retailers/directory.js';
@@ -114,13 +116,29 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
   return {sources,offers};
 }
 
+async function withNewPreview(data:RetailQueue) {
+  if(creamShopPreview()) data.newPreview=(await newWatchRelease(data.offers)).review;
+  return data;
+}
+
+export async function newWatchCollection() {
+  if(!creamShopPreview()) return [];
+  const [book,settings]=await Promise.all([readBook(),getSettings()]);
+  return (await newWatchRelease(queue(book,settings).offers)).listings;
+}
+
 export async function retailHandler(req: any, res: any) {
   try {
     const [book,settings] = await Promise.all([readBook(),getSettings()]);
-    if (req.method === 'GET') return json(res,200,queue(book,settings));
+    if (req.method === 'GET') return json(res,200,await withNewPreview(queue(book,settings)));
     let body;
     try { body = await readJson(req); } catch { return json(res,400,{error:'RETAIL_INVALID'}); }
     const action = body?.action;
+    if(action==='newPreview'){
+      const data=queue(book,settings);
+      data.newPreview=await setNewPreview(data,body);
+      return json(res,200,data);
+    }
     const channel = action === 'scan' ? body.source : 'manual';
     const previous = book.get(channel);
     let result: RetailScan;
@@ -129,7 +147,7 @@ export async function retailHandler(req: any, res: any) {
       const run = connected().entries.get(channel);
       if (!run) return json(res,400,{error:'RETAIL_INVALID'});
       if (body.automatic===true && !checkDue(previous?.checkedAt))
-        return json(res,200,queue(book,settings));
+        return json(res,200,await withNewPreview(queue(book,settings)));
       result = await run();
     } else if (action === 'csv') {
       const rows = readRetailCSV(body.csv,checkedAt);
@@ -164,9 +182,9 @@ export async function retailHandler(req: any, res: any) {
     data.summary = {checked:result.checked,accepted:candidates.size,skipped:result.checked-candidates.size};
     if (retained.size > 3000 || Buffer.byteLength(JSON.stringify(data)) > 3_900_000) throw Error('RETAIL_TOO_MANY');
     await save(channel,snapshot,previous);
-    return json(res,200,data);
+    return json(res,200,await withNewPreview(data));
   } catch (e) {
-    if (e instanceof Error && ['RETAIL_CONFLICT','RETAIL_TOO_MANY','RETAIL_INVALID_CSV'].includes(e.message))
+    if (e instanceof Error && ['RETAIL_CONFLICT','RETAIL_TOO_MANY','RETAIL_INVALID_CSV','RETAIL_INVALID'].includes(e.message))
       return json(res,e.message==='RETAIL_CONFLICT'?409:400,{error:e.message});
     return json(res,503,{error:'RETAIL_UNAVAILABLE'});
   }

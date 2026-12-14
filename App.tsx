@@ -9,6 +9,8 @@ import MattePortraits from './pages/MattePortraits';
 import CoverProofs from './pages/CoverProofs';
 import AdminOrders from './pages/AdminOrders';
 import PublicStore from './pages/PublicStore';
+import NewWatches from './pages/NewWatches';
+import './pages/collections.css';
 import PublicItem from './pages/PublicItem';
 import SettingsPage from './pages/Settings';
 import SyncStatus from './pages/SyncStatus';
@@ -72,23 +74,29 @@ const Navigation = () => {
 
 const PublicNavigation: React.FC = () => {
   const cart = useCart();
+  const {pathname} = useLocation();
+  const preOwned=pathname==='/'||pathname==='/pre-owned'||pathname.startsWith('/item/');
+  const newWatches=pathname==='/new';
+  React.useEffect(()=>{
+    document.title=(newWatches?'New watches':preOwned?'Pre-owned watches':'Boutique')+' | Modern Vintage Watches';
+    window.scrollTo(0,0);
+  },[pathname,preOwned,newWatches]);
 
   return (
-    <nav className="bg-page border-b border-line fixed w-full top-0 z-50">
+    <nav className="bg-page border-b border-line fixed w-full top-0 z-50 shop-navigation" aria-label="Boutique">
       <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-        <div className="flex items-center gap-8">
-          <Link to="/" className="text-sm font-semibold tracking-tight">
-            Modern Vintage Watches
+        <div className="shop-links">
+          <Link to="/" className="text-sm font-semibold tracking-tight" aria-label="Modern Vintage Watches home">
+            <span className="shop-name">Modern Vintage Watches</span><span className="shop-initials">MVW</span>
           </Link>
-          <div className="hidden md:flex items-center gap-6">
-            <Link to="/" className="text-xs uppercase tracking-[0.25em] text-muted hover:text-black">Watches</Link>
-            <Link to="/ordering" className="text-xs uppercase tracking-[0.25em] text-muted hover:text-black">How ordering works</Link>
-            <Link to="/reviews" className="text-xs uppercase tracking-[0.25em] text-muted hover:text-black">Reviews</Link>
-          </div>
+          <Link to="/pre-owned" className="shop-section" aria-current={preOwned?'page':undefined}>Pre-owned</Link>
+          <Link to="/new" className="shop-section" aria-current={newWatches?'page':undefined}>New</Link>
+          <Link to="/ordering" className="shop-section shop-extra">How ordering works</Link>
+          <Link to="/reviews" className="shop-section shop-extra">Reviews</Link>
         </div>
 
         <div className="flex items-center gap-5">
-          <Link to="/bag" className="relative text-xs uppercase tracking-[0.25em] hover:text-black">
+          <Link to="/bag" className="shop-bag relative text-xs uppercase tracking-[0.25em] hover:text-black">
             Bag
             <span className="ml-2 inline-flex items-center justify-center text-[10px] border border-line px-2 py-0.5 rounded-full text-muted">
               {cart.count}
@@ -113,6 +121,9 @@ const App: React.FC = () => {
         <main className="flex-grow">
           <Routes>
             <Route path="/" element={<PublicStore />} />
+            <Route path="/pre-owned" element={<PublicStore />} />
+            <Route path="/used" element={<Navigate to="/pre-owned" replace />} />
+            <Route path="/new" element={<NewWatches />} />
             <Route path="/item/:id" element={<PublicItem />} />
             <Route path="/ordering" element={<Ordering />} />
             <Route path="/reviews" element={<Reviews />} />
@@ -138,7 +149,9 @@ const App: React.FC = () => {
           </Routes>
         </main>
         <footer className="border-t border-line py-12 text-center">
-          <div className="mb-5 flex justify-center gap-6 text-xs text-muted">
+          <div className="mb-5 px-6 flex flex-wrap justify-center gap-x-6 gap-y-4 text-xs text-muted">
+            <Link to="/pre-owned" className="underline">Pre-owned watches</Link>
+            <Link to="/new" className="underline">New watches</Link>
             <Link to="/ordering" className="underline">How ordering works</Link>
             <Link to="/reviews" className="underline">Reviews</Link>
             <Link to="/admin" className="underline">Admin</Link>

@@ -1,0 +1,63 @@
+import React from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+
+export function useCollectionFilter() {
+  const [params,setParams]=useSearchParams();
+  const order=params.get('sort');
+  const sort=order==='PRICE_ASC'||order==='PRICE_DESC'?order:'DEFAULT';
+  const query=(params.get('q')||'').slice(0,100);
+  function change(key:string,value:string) {
+    const next=new URLSearchParams(params);
+    if(value && value!=='DEFAULT') next.set(key,value);
+    else next.delete(key);
+    setParams(next,{replace:true});
+  }
+  return {sort,query,change,search:params.size?'?'+params.toString():''};
+}
+
+export function CollectionHeader({isNew=false,filters,count,ready}:{
+  isNew?:boolean; filters:ReturnType<typeof useCollectionFilter>; count:number; ready:boolean;
+}) {
+  return <>
+    <section className="max-w-7xl mx-auto px-6 pt-6 md:pt-10 pb-7 border-b border-line">
+      <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+        <div>
+          <p className="text-[11px] uppercase tracking-[0.23em] text-muted">Modern Vintage Watches</p>
+          <h1 className="mt-2 text-3xl md:text-4xl tracking-tight">{isNew?'New watches':'Pre-owned watches'}</h1>
+          <p className="mt-3 text-sm text-muted max-w-xl leading-relaxed">
+            {isNew?'A first look at the models we’re considering. Prices are estimates and orders are closed.':
+              'Explore each watch’s condition and original photograph. Prices include UK delivery.'}
+          </p>
+        </div>
+        <div className="w-full md:w-[360px] md:shrink-0">
+          <label htmlFor="watch-search" className="text-[10px] uppercase tracking-widest text-muted">Search {isNew?'new':'pre-owned'} watches</label>
+          <input id="watch-search" type="search" maxLength={100} value={filters.query}
+            onChange={e=>filters.change('q',e.target.value)} placeholder="Brand, model, reference…"
+            className="mt-2 w-full border border-line px-4 py-3 text-base sm:text-sm outline-none focus:border-black"/>
+        </div>
+      </div>
+    </section>
+    <div className="max-w-7xl mx-auto px-6 py-5 flex flex-wrap items-center justify-between gap-3">
+      <p className="text-xs text-muted" aria-live="polite">{ready?count+' '+(count===1?'watch':'watches'):''}</p>
+      <div className="flex items-center gap-3">
+        <label htmlFor="watch-sort" className="text-[10px] uppercase tracking-widest text-muted">Sort</label>
+        <select id="watch-sort" value={filters.sort} onChange={e=>filters.change('sort',e.target.value)}
+          className="border border-line px-3 py-2 text-sm bg-white focus:border-black">
+          <option value="DEFAULT">{isNew?'Our selection':'Newest'}</option>
+          <option value="PRICE_ASC">Price: Low → High</option>
+          <option value="PRICE_DESC">Price: High → Low</option>
+        </select>
+      </div>
+    </div>
+  </>;
+}
+
+export function EmptyCollection({isNew=false,hasWatches,clear}:{isNew?:boolean;hasWatches:boolean;clear:()=>void}) {
+  return <div className="collection-empty">
+    <h2 className="text-2xl tracking-tight">{hasWatches ? 'No watches match your search.' : isNew?'Our new selection is being prepared.':'Our pre-owned selection is being prepared.'}</h2>
+    <p className="mt-4 flex gap-5 justify-center text-sm flex-wrap">
+      {hasWatches&&<button type="button" onClick={clear} className="underline underline-offset-4">Clear search</button>}
+      <Link className="underline underline-offset-4" to={isNew?'/pre-owned':'/new'}>Explore {isNew?'pre-owned':'new'} watches</Link>
+    </p>
+  </div>;
+}

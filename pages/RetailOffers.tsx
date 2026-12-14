@@ -1,14 +1,18 @@
+import { matchesBrand, matchesReference } from '../lib/new-watch-copy';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { addRetailOffer, fetchRetailOffers, hasToken, importRetailCSV, scanRetailOffers } from '../lib/api';
+import { addRetailOffer, fetchRetailOffers, hasToken, importRetailCSV, scanRetailOffers, updateNewWatchPreview } from '../lib/api';
 import { formatPence } from '../lib/cart-pricing';
 import { checkDue, cleanOffer, pence, priorityOrder, productLink, qualifyingDiscount } from '../server/retailers/policy';
-import type { RetailEntry, RetailQueue } from '../server/retailers/types';
+import type { NewWatchCopy, RetailEntry, RetailQueue } from '../server/retailers/types';
 import './retail-offers.css';
 
 type Source = RetailQueue['sources'][number];
 type Offer = RetailQueue['offers'][number];
 type Editor = 'manual' | 'csv';
+type Preview = NonNullable<RetailQueue['newPreview']>;
+type Selection = Preview['selections'][number];
+type PreviewAction = { kind: 'select'; offer: Offer; selected?: Selection } | { kind: 'remove'; selected: Selection };
 const header = 'retailer,url,title,reference,price_gbp,rrp_gbp,rrp_evidence,in_stock,condition';
 const modes = { scan: 'Website scan', feed: 'Retailer feed', import: 'Feed needed' };
 const states = { all: 'All offers', margin: 'Meets target', conflict: 'Verify RRP', blocked: 'Check pricing', stale: 'Recheck stock and price' };
@@ -186,7 +190,101 @@ function OfferEditor({ mode, onClose, onSave, retailers }: {
   </dialog>;
 }
 
-function OfferTable({ offers }: { offers: Offer[] }) {
+function PreviewEditor({ action, revision, onClose, onSave }: {
+  action: PreviewAction;
+  revision: string;
+  onClose: () => void;
+  onSave: (queue: RetailQueue) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const offer = action.kind === 'select' ? action.offer : undefined;
+  const link = safeUrl(offer?.url);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = new FormData(event.currentTarget);
+    const text = (key: string) => String(form.get(key) ?? '').trim().replace(/\s+/g, ' ');
+    let selection: NewWatchCopy | null = null;
+    if (offer) {
+      const brand = text('brand'), model = text('model'), reference = text('reference'), note = text('note');
+      if (!brand || !model || !reference || note.length < 10 || !form.has('verified')) {
+        setError('Complete all fields and enter a note of at least 10 characters.'); return;
+      }
+      if (!matchesBrand(offer.title,brand)) {
+        setError('Match the brand as it appears in the source title.'); return;
+      }
+      if (!matchesReference(offer,reference)) {
+        setError('Use the full model reference from the source, including its digits.'); return;
+      }
+      selection = { brand, model, reference, note };
+    }
+    setSaving(true); setError('');
+    try {
+      const id = action.kind === 'select' ? action.offer.id : action.selected.offerId;
+      onSave(await updateNewWatchPreview(revision, id, selection));
+    } catch (caught) {
+      const code = caught instanceof Error ? caught.message : '';
+      setError(code === 'RETAIL_INVALID' ? 'Check the offer is still eligible and the reference is unique. Use plain text without prices or links.'
+        : code === 'RETAIL_TOO_MANY' ? 'The preview holds up to 30 watches. Remove one before adding another.'
+        : errorText(caught));
+    } finally { setSaving(false); }
+  }
+
+  return <dialog ref={dialog} aria-labelledby="ro-preview-title" onCancel={event => {
+    event.preventDefault(); if (!saving) onClose();
+  }}>
+    <form onSubmit={submit}>
+      <div className="ro-row">
+        <h2 id="ro-preview-title">{offer ? 'New watch preview' : 'Remove this watch?'}</h2>
+        <button type="button" className="ro-link" disabled={saving} onClick={onClose}>Cancel</button>
+      </div>
+      {offer && <fieldset disabled={saving}>
+        <div className="ro-note ro-preview-copy">
+          <strong>{offer.title}</strong>
+          {offer.reference && <small>Ref. {offer.reference}</small>}
+          {offer.retailPricePence != null && <small>MVW estimate {formatPence(offer.retailPricePence)}</small>}
+          {link && <a className="ro-link" href={link.href} target="_blank" rel="noopener noreferrer">
+            Check {offer.retailer} ↗︎
+          </a>}
+        </div>
+        <p>Write the customer-facing text in your own words. Leave out sourcing details, stock claims, prices and links.</p>
+        <div className="ro-pair">
+          <label>Brand<input name="brand" required maxLength={50} defaultValue={action.selected?.brand} /></label>
+          <label>Model<input name="model" required maxLength={90} defaultValue={action.selected?.model} /></label>
+        </div>
+        <label>Reference<input name="reference" required minLength={3} maxLength={40} aria-describedby="ro-preview-ref"
+          defaultValue={action.selected?.reference} /></label>
+        <small id="ro-preview-ref">Match the source reference or the reference in the watch title.</small>
+        <label>Short note<textarea name="note" required minLength={10} maxLength={280} rows={3}
+          defaultValue={action.selected?.note} /></label>
+        <label className="ro-confirm"><input type="checkbox" name="verified" required />
+          I checked the brand, model, reference and note against the source. This text-only preview cannot be ordered.
+        </label>
+      </fieldset>}
+      {action.kind === 'remove' && <p>Remove <strong>{action.selected.brand} {action.selected.model}</strong> (ref. {action.selected.reference})
+        {' '}from the New watches preview? This only removes the preview text.</p>}
+      {error && <p className="ro-error" role="alert">{error}</p>}
+      <button type="submit" className="ro-button ro-primary" disabled={saving}>
+        {saving ? 'Saving…' : offer ? 'Save preview' : 'Remove from preview'}
+      </button>
+    </form>
+  </dialog>;
+}
+
+function OfferTable({ offers, preview, busy, onSelect }: {
+  offers: Offer[];
+  preview?: Preview;
+  busy: boolean;
+  onSelect: (offer: Offer) => void;
+}) {
   const [filter, setFilter] = useState<keyof typeof states>('all');
   const [priorityOnly,setPriorityOnly]=useState(false);
   const [retailer, setRetailer] = useState('');
@@ -239,6 +337,7 @@ function OfferTable({ offers }: { offers: Offer[] }) {
         const link = safeUrl(item.url);
         const status = state(item);
         const price = item.retailPricePence;
+        const selected = preview?.selections.find(s => s.offerId === item.id);
         return <tr key={item.id} data-priority={item.priority?'yes':'no'}>
           <td>
             <strong>{item.title}</strong>
@@ -262,6 +361,11 @@ function OfferTable({ offers }: { offers: Offer[] }) {
             <small>{status === 'stale' ? 'Confirm availability and current prices.' : status === 'conflict'
               ? 'Check the manufacturer’s UK price for this reference.' : status === 'blocked'
               ? 'Margin and 15% saving need review.' : 'Confirm costs and image rights.'}</small>
+            {preview && (selected ? <small>{selected.shown ? 'In preview' : 'Selected · Hidden'}</small> :
+              item.passesMargin && (/\d/.test(item.reference || item.title)
+                ? <button type="button" className="ro-link ro-select-preview"
+                    disabled={busy} onClick={() => onSelect(item)}>Select for preview</button>
+                : <small>Source reference required for preview.</small>))}
           </td>
         </tr>;
       })}</tbody>
@@ -281,6 +385,7 @@ export default function RetailOffers() {
   const [sourceId, setSourceId] = useState('');
   const [busy, setBusy] = useState<'load' | 'scan' | 'batch' | null>('load');
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [previewAction, setPreviewAction] = useState<PreviewAction | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const sources = queue?.sources ?? [];
@@ -359,7 +464,7 @@ export default function RetailOffers() {
   // Opening the private page checks overdue sources. Skip hidden tabs, the
   // import dialog and manual checks. Limit retries after a network failure.
   useEffect(()=>{
-    if(!queue || editor || busy) return;
+    if(!queue || editor || previewAction || busy) return;
     const run=()=>{
       if(!document.hidden && hasToken() && Date.now()-lastAutoAttempt.current>=15*60_000)
         void scanAll(true);
@@ -371,7 +476,7 @@ export default function RetailOffers() {
       window.clearTimeout(first);window.clearInterval(timer);
       document.removeEventListener('visibilitychange',run);
     };
-  },[queue,editor,busy]);
+  },[queue,editor,previewAction,busy]);
 
   return <div className="retail-offers">
     <div className="ro-wrap">
@@ -428,8 +533,42 @@ export default function RetailOffers() {
           <p><strong>Private review only.</strong> Confirm availability, margin and permission to use photographs before listing. Offers never publish automatically.</p>
         </section>
         {notice && <p className="ro-note" role="status">{notice}</p>}
-        <OfferTable offers={queue.offers} />
+        {queue.newPreview && <section className="ro-panel" aria-labelledby="ro-new-preview">
+          <div className="ro-row">
+            <h2 id="ro-new-preview">New watch preview <span>{queue.newPreview.selections.length} selected</span></h2>
+            <Link className="ro-link" to="/new">View New watches</Link>
+          </div>
+          <p>Choose an offer marked “Meets target” to preview its text. Photos, orders and publication stay disabled.</p>
+          {queue.newPreview.selections.length > 0 && <ul className="ro-preview-list">
+            {queue.newPreview.selections.map(selection => {
+              const offer = queue.offers.find(item => item.id === selection.offerId);
+              return <li key={selection.offerId}>
+                <div className="ro-preview-copy">
+                  <strong>{selection.brand} {selection.model}</strong>
+                  <small>Ref. {selection.reference} · {selection.shown ? 'In preview' : 'Hidden · Recheck the source'}</small>
+                  <p>{selection.note}</p>
+                </div>
+                <div className="ro-preview-actions">
+                  {offer?.passesMargin && <button type="button" className="ro-link" disabled={!!busy}
+                    onClick={() => setPreviewAction({ kind: 'select', offer, selected: selection })}>
+                    {selection.shown ? 'Edit preview' : 'Review again'}
+                  </button>}
+                  <button type="button" className="ro-link" disabled={!!busy}
+                    onClick={() => setPreviewAction({ kind: 'remove', selected: selection })}>Remove</button>
+                </div>
+              </li>;
+            })}
+          </ul>}
+        </section>}
+        <OfferTable offers={queue.offers} preview={queue.newPreview} busy={!!busy}
+          onSelect={offer => setPreviewAction({ kind: 'select', offer })} />
       </>}
+      {queue?.newPreview && previewAction && <PreviewEditor action={previewAction}
+        revision={queue.newPreview.revision} onClose={() => setPreviewAction(null)}
+        onSave={result => {
+          setQueue(result); setPreviewAction(null); setError('');
+          setNotice(previewAction.kind === 'select' ? 'New watch preview saved.' : 'Watch removed from preview.');
+        }} />}
       {editor && <OfferEditor mode={editor} retailers={sources.map(s => s.name)} onClose={() => setEditor(null)}
         onSave={result => showResults(result, editor)} />}
     </div>

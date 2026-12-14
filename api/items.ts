@@ -4,6 +4,7 @@ import { verifyAdminToken } from './_lib/auth.js';
 import { pricedItem } from './_lib/pricing.js';
 import { matchesPublishedCover, withPhotoSelections } from './_lib/photo-selection.js';
 import { creamShopPreview, previewShopItems } from './_lib/studio/preview-collection.js';
+import { newWatchCollection } from './_lib/retail.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
@@ -23,6 +24,13 @@ export default async function handler(req: any, res: any) {
   }
 
   const preview = !isAdmin && creamShopPreview();
+  if(req.query?.collection==='new'){
+    try {
+      return json(res,200,{watches:await newWatchCollection()});
+    } catch {
+      return json(res,503,{error:'INVENTORY_UNAVAILABLE'});
+    }
+  }
   const publishedOnly = !isAdmin && !preview;
   try {
     const [items, settings] = await Promise.all([listItems({ publishedOnly }).then(withPhotoSelections), getSettings()]);

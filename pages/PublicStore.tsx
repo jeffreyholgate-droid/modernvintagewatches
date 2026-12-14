@@ -7,11 +7,11 @@ import { formatPence, publicPrice } from '../lib/cart-pricing';
 import { storefrontPhotos } from '../lib/watch-photos';
 import { WatchPhoto } from './WatchPhoto';
 
-type SortMode = 'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC';
+import { CollectionHeader, EmptyCollection, useCollectionFilter } from './CollectionHeader';
 
 const PublicStore: React.FC = () => {
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<SortMode>('NEWEST');
+  const filters=useCollectionFilter();
+  const {query,sort}=filters;
   const [items, setItems] = useState<AppStateItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -30,10 +30,10 @@ const PublicStore: React.FC = () => {
   }, [retry]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.replace(/[\s-]+/g,'').toLowerCase();
     const base = items.filter((item) => {
       if (!q) return true;
-      const hay = `${item.titleBoutique || ''} ${item.titleRaw || ''} ${item.sellerName || ''}`.toLowerCase();
+      const hay = `${item.titleBoutique || ''} ${item.titleRaw || ''}`.replace(/[\s-]+/g,'').toLowerCase();
       return hay.includes(q);
     });
     const sorted = [...base].sort((a, b) => {
@@ -60,11 +60,11 @@ const PublicStore: React.FC = () => {
     return (
       <section className="bg-page max-w-6xl mx-auto px-6 pt-24 md:pt-32 pb-16">
         <div className="grid md:grid-cols-2 items-center gap-y-8 md:gap-x-14 lg:gap-x-24">
-          <Link to={path} className="group block w-full max-w-md mx-auto">
+          <Link to={path} state={{collectionSearch:filters.search}} className="group block w-full max-w-md mx-auto">
             <WatchPhoto photo={storefrontPhotos(watch)[0]} alt={title} eager />
           </Link>
           <div className="max-w-md mx-auto w-full">
-            <p className="text-[10px] tracking-[0.25em] uppercase text-muted">Selected by MVW</p>
+            <p className="text-[10px] tracking-[0.25em] uppercase text-muted">Pre-owned watches</p>
             <h1 className="mt-4 text-3xl lg:text-4xl leading-tight tracking-tight">{title}</h1>
             {summary && summary.length < 360 && <p className="mt-6 text-sm leading-relaxed text-muted">{summary}</p>}
             <div className="mt-7 pt-5 border-t border-line">
@@ -73,7 +73,7 @@ const PublicStore: React.FC = () => {
                 ? <p className="mt-2 text-xs text-muted">Preview only · Unavailable to order</p>
                 : price && <p className="mt-2 text-xs text-muted">UK delivery included</p>}
             </div>
-            <Link to={path} className="mt-7 block text-center bg-black text-white text-xs uppercase tracking-widest px-5 py-4 hover:opacity-90">
+            <Link to={path} state={{collectionSearch:filters.search}} className="mt-7 block text-center bg-black text-white text-xs uppercase tracking-widest px-5 py-4 hover:opacity-90">
               View watch and condition
             </Link>
             <Link to="/ordering" className="mt-5 inline-block text-sm underline underline-offset-4">How ordering works</Link>
@@ -85,50 +85,7 @@ const PublicStore: React.FC = () => {
 
   return (
     <div className="bg-page min-h-screen pt-24">
-      {/* Minimal editorial header (SSENSE-like) */}
-      <section className="max-w-7xl mx-auto px-6 pt-10 pb-8 border-b border-line">
-        <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="text-xs uppercase tracking-[0.25em] text-muted">Modern Vintage Watches</p>
-            <h1 className="mt-2 text-3xl md:text-4xl tracking-tight">
-              Curated pre‑owned timepieces.
-            </h1>
-            <p className="mt-3 text-sm text-muted max-w-2xl leading-relaxed">
-              Explore the collection of pre-owned watches. Prices include UK delivery.
-            </p>
-          </div>
-
-          <div className="w-full md:w-[420px]">
-            <label htmlFor="watch-search" className="text-[10px] uppercase tracking-widest text-muted">Search</label>
-            <input
-              id="watch-search"
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Brand, model, reference…"
-              className="mt-2 w-full border border-line px-4 py-3 text-sm outline-none focus:border-black"
-            />
-          </div>
-        </div>
-      </section>
-
-      <section className="max-w-7xl mx-auto px-6 py-6">
-        <div className="flex justify-end">
-          <div className="flex items-center gap-3">
-            <label htmlFor="watch-sort" className="text-[10px] uppercase tracking-widest text-muted">Sort</label>
-            <select
-              id="watch-sort"
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortMode)}
-              className="border border-line px-3 py-2 text-sm bg-white outline-none focus:border-black"
-            >
-              <option value="NEWEST">Newest</option>
-              <option value="PRICE_ASC">Price: Low → High</option>
-              <option value="PRICE_DESC">Price: High → Low</option>
-            </select>
-          </div>
-        </div>
-      </section>
+      <CollectionHeader filters={filters} count={filtered.length} ready={!loading && !loadError}/>
 
       {/* Grid */}
       <section className="max-w-7xl mx-auto px-6 pb-20">
@@ -140,15 +97,13 @@ const PublicStore: React.FC = () => {
             <button onClick={() => setRetry(value => value + 1)} className="mt-6 text-sm underline">Try again</button>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="py-24">
-            <p className="text-muted">{items.length ? 'No watches match your search.' : 'Our collection is being prepared. Please check back soon.'}</p>
-          </div>
+          <EmptyCollection hasWatches={!!items.length} clear={()=>filters.change('q','')}/>
         ) : (
           <div className={items.length === 2 ? 'max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12'
             : items.length === 3 ? 'grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-12'
             : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12'}>
             {filtered.map((item) => (
-              <Link key={item.id} to={`/item/${item.id}`} className="group">
+              <Link key={item.id} to={`/item/${item.id}`} state={{collectionSearch:filters.search}} className="group">
                 <WatchPhoto photo={storefrontPhotos(item)[0]} alt={item.titleBoutique || item.titleRaw} eager={items.length <= 3} />
                 <div className="mt-4">
                   <p className="text-[10px] uppercase tracking-[0.25em] text-muted">
