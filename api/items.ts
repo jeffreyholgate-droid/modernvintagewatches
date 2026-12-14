@@ -4,6 +4,7 @@ import { verifyAdminToken } from './_lib/auth.js';
 import { pricedItem } from './_lib/pricing.js';
 import { matchesPublishedCover, withPhotoSelections } from './_lib/photo-selection.js';
 import { creamShopPreview, previewShopItems } from './_lib/studio/preview-collection.js';
+import { stockPhotos } from './_lib/stock-photos.js';
 import { newWatchCollection } from './_lib/retail.js';
 
 export default async function handler(req: any, res: any) {
@@ -26,7 +27,7 @@ export default async function handler(req: any, res: any) {
   const preview = !isAdmin && creamShopPreview();
   if(req.query?.collection==='new'){
     try {
-      return json(res,200,{watches:await newWatchCollection()});
+      return json(res,200,{watches:await stockPhotos(await newWatchCollection())});
     } catch {
       return json(res,503,{error:'INVENTORY_UNAVAILABLE'});
     }

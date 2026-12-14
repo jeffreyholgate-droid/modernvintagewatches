@@ -7,6 +7,30 @@ import { CollectionHeader, EmptyCollection, useCollectionFilter } from './Collec
 
 const searchable=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 
+function StockView({item,priority}:{item:NewWatchListing; priority:boolean}){
+  const dialog=React.useRef<HTMLDialogElement>(null);
+  const [failed,setFailed]=useState(false);
+  const title=item.brand+' '+item.model+' · '+item.reference;
+  if(!item.stockImage||failed) return null;
+  return <>
+    <button type="button" className="stock-photo" aria-label={'Enlarge '+title}
+      onClick={()=>dialog.current?.showModal()}>
+      <img src={item.stockImage} alt={title} loading={priority?'eager':'lazy'} decoding="async"
+        referrerPolicy="no-referrer" onError={()=>setFailed(true)}/>
+      <span aria-hidden="true">+</span>
+    </button>
+    <dialog ref={dialog} className="stock-dialog" aria-label={title}
+      onClick={e=>{if(e.target===dialog.currentTarget)dialog.current?.close();}}>
+      <div>
+        <button type="button" aria-label="Close photograph" onClick={()=>dialog.current?.close()}>×</button>
+        <img src={item.stockImage} alt={title} loading="lazy" referrerPolicy="no-referrer"/>
+        <p className="font-serif">{item.brand} · {item.model}</p>
+        <small>Ref. {item.reference} · Stock photograph</small>
+      </div>
+    </dialog>
+  </>;
+}
+
 export default function NewWatches(){
   const filters=useCollectionFilter();
   const [items,setItems]=useState<NewWatchListing[]>([]);
@@ -39,9 +63,10 @@ export default function NewWatches(){
        :!rows.length?<EmptyCollection isNew hasWatches={!!items.length} clear={filters.clearSearch}/>
        :<>
         <div className="new-index">
-          <div className="new-caption"><span>Collection preview</span><span>Unavailable to order</span></div>
-          <ol>
-            {rows.map(item=><li key={item.brand+'-'+item.reference} className="new-entry">
+          <div className="new-caption"><span>Collection preview{rows.some(item=>item.stockImage)?' · Stock photographs':''}</span><span>Unavailable to order</span></div>
+          <ol className={rows.some(item=>item.stockImage)?'new-gallery':undefined}>
+            {rows.map((item,i)=><li key={item.brand+'-'+item.reference} className="new-entry">
+              <StockView item={item} priority={i<3}/>
               <div className="new-identity">
                 <p className="new-brand">{item.brand}</p>
                 <h2 className="font-serif">{item.model}</h2>

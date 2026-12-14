@@ -13,7 +13,7 @@ export type RetailEntry = {
 export type RetailOffer = RetailEntry & { checkedAt: string };
 export type RetailScan = { offers: RetailOffer[]; complete: boolean; issue?: string; checked: number };
 export type NewWatchCopy = {brand:string; model:string; reference:string; note:string};
-export type NewWatchListing = NewWatchCopy & { estimatePence:number };
+export type NewWatchListing = NewWatchCopy & { estimatePence:number; stockImage?:string };
 export type NewWatchReview = {
   revision:string;
   selections:Array<NewWatchCopy & {offerId:string; shown:boolean}>;
