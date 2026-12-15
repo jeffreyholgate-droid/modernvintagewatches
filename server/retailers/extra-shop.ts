@@ -185,11 +185,17 @@ export async function scanExtraShop(id:string, read:RetailRead, checkedAt:string
   if(!shop||!supported.has(id))throw Error('RETAIL_UNKNOWN');
   const root=new URL(shop.url).origin;
   const url=shop.url;
+  // A hosted scan may default to another delivery market. Request the UK
+  // view independently on each WatchNation page. Keep canonical links clean.
+  const market=id==='watchnation'?'?country=GB':'';
   const offers:RetailOffer[]=[],candidates:Candidate[]=[];
   const result=(checked:number,issue:string):RetailScan=>({checked,offers,...(candidates.length?{candidates}:{}),complete:false,issue});
-  const html=await read(url);
+  const html=await read(url+market);
   const page=visible(html),panel=main(page);
-  if((id!=='hugh-rice'&&!isUkJuraMarket(html))||canonical(page)!==url||!page.includes('<main')){
+  if(id!=='hugh-rice'&&!isUkJuraMarket(html)){
+    return result(0,'The collection did not confirm a single UK delivery market and GBP pricing. Check manually or use an approved feed.');
+  }
+  if(canonical(page)!==url||!page.includes('<main')){
     return result(0,'The expected UK watch collection could not be verified. Check the source or use an approved feed.');
   }
   if(id==='gatward'||id==='hugh-rice'){
@@ -225,7 +231,7 @@ export async function scanExtraShop(id:string, read:RetailRead, checkedAt:string
     attempted++;
     const link=root+card.path;
     let body:string;
-    try {body=await read(link);}
+    try {body=await read(link+market);}
     catch (error) {
       interrupted=true;
       if(error instanceof Error&&error.message==='RETAIL_RESPONSE')continue;

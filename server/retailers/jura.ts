@@ -6,8 +6,11 @@ const sale = '/collections/watch-sale';
 // The same GBP prices vary by delivery market. Pin each request, then
 // independently check the market returned by the shop before reading prices.
 export function isUkJuraMarket(html: string) {
-  return /Shopify\.country\s*=\s*"GB"\s*;/.test(html)
-    && /Shopify\.currency\s*=\s*\{\s*"active"\s*:\s*"GBP"/.test(html);
+  // One matching declaration cannot clear an otherwise conflicting market.
+  const page=html.replace(/<!--[\s\S]*?-->/g,'');
+  const countries=new Set(Array.from(page.matchAll(/\bShopify\.country\s*=\s*["']([A-Z]{2})["']\s*;/g),m=>m[1]));
+  const currencies=new Set(Array.from(page.matchAll(/\bShopify\.currency\s*=\s*\{\s*["']active["']\s*:\s*["']([A-Z]{3})["']/g),m=>m[1]));
+  return countries.size===1&&countries.has('GB')&&currencies.size===1&&currencies.has('GBP');
 }
 const ignored = /(?:pre[- ]?(?:owned|loved|order)|used watch|ex[- ]?display|second[- ]?hand|shop soiled|open box|refurbish|strap only|watch strap|winder|trade in)/i;
 function plain(html: string) {

@@ -19,10 +19,11 @@ const pair='<sale-price><span>Sale price</span>£600</sale-price><compare-at-pri
 const card='<product-card><a href="'+path+'">'+title+'</a>'+pair+'</product-card>';
 const scan=async(id:string,links:string,detail:string)=>{
   const seen:string[]=[];
+  const query=id==='watchnation'?'?country=GB':'';
   const result=await scanExtraShop(id,async url=>{
     seen.push(url);
-    if(url===listing(id))return wrap(url,links);
-    assert.equal(url,detailUrl(id));
+    if(url===listing(id)+query)return wrap(listing(id),links);
+    assert.equal(url,detailUrl(id)+query);
     return detail;
   },at);
   return {...result,seen};
@@ -40,6 +41,28 @@ test('WatchNation matches explicit UK specification RRP, selected variant, stock
   assert.equal(r.offers.length,1);assert.equal(r.offers[0].reference,ref);
   assert.equal(r.offers[0].checkedAt,at);assert.equal(r.offers[0].rrpPence,100000);
   assert.equal(r.offers[0].pricePence,60000);
+});
+test('WatchNation requests the UK market on both reads and retains a clean product URL',async()=>{
+  const id='watchnation',r=await scan(id,card,watchNation());
+  assert.deepEqual(r.seen,[listing(id)+'?country=GB',detailUrl(id)+'?country=GB']);
+  assert.equal(r.offers[0].url,detailUrl(id));
+});
+test('WatchNation rejects non-UK or contradictory market signals on the collection or product',async()=>{
+  const id='watchnation';
+  for(const change of [
+    (html:string)=>html.replace('"GB"','"US"'),
+    (html:string)=>html.replace('"GBP"','"USD"'),
+    (html:string)=>html+'<script>Shopify.country="US";</script>',
+    (html:string)=>html+'<script>Shopify.currency={"active":"CAD"};</script>',
+    (html:string)=>html.replace(/<script>Shopify.*?<\/script>/,'<!-- $& -->')
+  ]){
+    let requests=0;
+    const rejected=await scanExtraShop(id,async()=>{requests++;return change(wrap(listing(id),card));},at);
+    assert.equal(requests,1);
+    assert.equal(rejected.offers.length,0);
+    assert.match(rejected.issue!,/UK delivery market/);
+    assert.equal((await scan(id,card,change(watchNation()))).offers.length,0);
+  }
 });
 test('WatchNation rejects price-only discounts, different currency, availability, identity, condition and ambiguous product pages',async()=>{
   const d=watchNation();
@@ -121,12 +144,12 @@ test('WatchNation checks the deepest nominal discounts first, stops on denial, a
   for(const denied of [true,false]){
     const reads:string[]=[];
     const r=await scanExtraShop('watchnation',async url=>{
-      if(url===listing('watchnation'))return wrap(url,links);
+      if(url===listing('watchnation')+'?country=GB')return wrap(listing('watchnation'),links);
       reads.push(url);
       if(denied)throw Error('RETAIL_DENIED');
       return '';
     },at);
-    assert.ok(reads[0].endsWith('/products/watch-19'));
+    assert.ok(reads[0].endsWith('/products/watch-19?country=GB'));
     assert.equal(reads.length,denied?1:12);
     assert.equal(r.offers.length,0);assert.equal(r.complete,false);
     if(denied)assert.match(r.issue!,/unavailable/);
