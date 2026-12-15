@@ -255,3 +255,22 @@ test('production and previews without an explicit storefront flag cannot serve o
   process.env.MVW_CREAM_STOREFRONT = '1';
   assert.equal((await storefront()).watches.length, 1);
 });
+
+test('a mixed or negative CSV marks only the matching prior manual offer unconfirmed',async()=>{
+  const first=await add('csv-stock'),other=await add('keep-me',{reference:'AB-234'});
+  await retail(select(first.offer.id,other.revision));
+  const header='retailer,url,title,reference,price_gbp,rrp_gbp,rrp_evidence,in_stock,condition\n';
+  const row='Private merchant,'+first.offer.url+',Example Automatic Watch,AB-123,550,1000,RRP £1000,true,new';
+  const csv=(line:string)=>retail({action:'csv',csv:header+line});
+  for(const line of [row.replace('true','false'),row.replace('550','900'),row.replace('RRP','Was'),row.replace('new','used')]){
+    const result=await csv(line);
+    assert.equal(result.status,200);
+    assert.equal(result.data.offers.find((o:any)=>o.id===first.offer.id).stale,true);
+    assert.equal(result.data.offers.find((o:any)=>o.id===other.offer.id).stale,false);
+    assert.equal((await storefront()).watches.length,0);
+    assert.equal((await csv(row)).status,200);
+    assert.equal((await storefront()).watches.length,1);
+  }
+  await csv(row+'\n'+row.replace('true','false'));
+  assert.equal((await storefront()).watches.length,0);
+});

@@ -6,7 +6,7 @@ import { newWatchRelease, setNewPreview } from './new-watches.js';
 import { json, readJson } from './respond.js';
 import { pricingForItem } from './pricing.js';
 import { directory } from '../../server/retailers/directory.js';
-import { checkDue, cleanOffer, priorityDiscount, priorityOrder, qualifyingDiscount, readRetailCSV } from '../../server/retailers/policy.js';
+import { checkDue, cleanOffer, priorityDiscount, priorityOrder, productLink, qualifyingDiscount, readRetailCSV } from '../../server/retailers/policy.js';
 import { merchantFeeds, sourceAccess } from '../../server/retailers/merchant-feeds.js';
 import { retailerReader } from '../../server/retailers/retail-read.js';
 import { checkPartner, checkProducts } from '../../server/retailers/recheck.js';
@@ -23,6 +23,7 @@ const prefix = 'retail-watch:v1:';
 const linkId = (url: string) => createHash('sha256').update(url).digest('hex');
 const expiry = 24 * 3600_000;
 type Snapshot = RetailScan & { revision: string; checkedAt: string; accepted: number; unconfirmed?: string[];
+  pendingChecks?: string[];
   productCheck?: { checkedAt:string; checked:number; accepted:number; complete:boolean; issue?:string } };
 type Book = Map<string, Snapshot>;
 const local: Book = new Map();
@@ -132,8 +133,12 @@ async function recheckSelections(book:Book,settings:Awaited<ReturnType<typeof ge
   const data=await withNewPreview(queue(book,settings));
   if(automatic && !checkDue(prior.productCheck?.checkedAt)) return data;
   const ids=new Set(data.newPreview?.selections.map(s=>s.offerId));
-  const rows=prior.offers.filter(o=>ids.has(linkId(o.url)) && checkPartner(o));
-  const {offers,attempted}=await checkProducts(rows);
+  const selected=prior.offers.filter(o=>ids.has(linkId(o.url)));
+  const rows=selected.filter(checkPartner);
+  const waiting=new Set(prior.pendingChecks);
+  const pending=new Set(rows.filter(o=>waiting.has(linkId(o.url))).map(o=>o.url));
+  const {offers,attempted}=await checkProducts(rows,retailerReader,pending);
+  const pendingChecks=rows.filter(o=>!attempted.has(o.url)).map(o=>linkId(o.url));
   const renewed=new Map(offers.map(o=>[o.url,o]));
   const missing=new Set(prior.unconfirmed);
   for(const url of attempted) {
@@ -141,10 +146,11 @@ async function recheckSelections(book:Book,settings:Awaited<ReturnType<typeof ge
     else missing.add(linkId(url));
   }
   const checked=attempted.size,accepted=renewed.size;
-  const complete=accepted===rows.length;
+  const manual=selected.length-rows.length;
+  const complete=accepted===selected.length;
   const productCheck={checkedAt:new Date().toISOString(),checked,accepted,complete,
-    ...(!complete && {issue:`${checked-accepted} unconfirmed · ${rows.length-checked} pending. Review stock and pricing.`})};
-  const next:Snapshot={...prior,revision:randomUUID(),productCheck,unconfirmed:[...missing],
+    ...(!complete && {issue:`${checked-accepted} unconfirmed · ${pendingChecks.length} pending · ${manual} manual only. Review stock and pricing.`})};
+  const next:Snapshot={...prior,revision:randomUUID(),productCheck,pendingChecks,unconfirmed:[...missing],
     offers:prior.offers.map(o=>renewed.get(o.url)??o)};
   await save('manual',next,prior);
   book.set('manual',next);
@@ -174,6 +180,10 @@ export async function retailHandler(req: any, res: any) {
       return json(res,200,await recheckSelections(book,settings,body.automatic===true));
     const previous = book.get(channel);
     let result: RetailScan;
+    // Keep the previous record for review, but suppress a matching manual
+    // selection if this file can no longer substantiate it. Never affect
+    // a different product, a different retailer, or an independent feed.
+    const csvMissing=new Set<string>();
     const checkedAt = new Date().toISOString();
     if (action === 'scan') {
       const run = connected().entries.get(channel);
@@ -183,7 +193,13 @@ export async function retailHandler(req: any, res: any) {
       result = await run();
     } else if (action === 'csv') {
       const rows = readRetailCSV(body.csv,checkedAt);
-      const offers = rows.map(cleanOffer).filter((offer):offer is RetailOffer => !!offer);
+      const offers=rows.map(cleanOffer).filter((o):o is RetailOffer=>!!o&&qualifyingDiscount(o.pricePence,o.rrpPence));
+      const known=new Map([...(previous?.offers??[]),...offers].map(o=>[o.url,o]));
+      for(const row of rows) {
+        if(cleanOffer(row)&&qualifyingDiscount(row.pricePence,row.rrpPence)) continue;
+        const old=known.get(productLink(row.url)??'');
+        if(old && row.retailer===old.retailer && row.reference===old.reference) csvMissing.add(linkId(old.url));
+      }
       result = { offers, complete:true, checked:rows.length };
     } else if (action === 'add') {
       const offer = cleanOffer({...body.offer,checkedAt});
@@ -204,13 +220,15 @@ export async function retailHandler(req: any, res: any) {
       candidates.delete(offer.url);
       if (qualifyingDiscount(offer.pricePence,offer.rrpPence)) candidates.set(offer.url,offer);
     }
-    if (action === 'csv' && !candidates.size) return json(res,400,{error:'RETAIL_INVALID_CSV'});
+    if (action === 'csv' && !candidates.size && !csvMissing.size) return json(res,400,{error:'RETAIL_INVALID_CSV'});
     const refreshed=new Set([...candidates.keys()].map(linkId));
-    const unconfirmed = channel==='manual' ? previous?.unconfirmed?.filter(id=>!refreshed.has(id))
+    const unconfirmed = channel==='manual' ? [...new Set([
+      ...(previous?.unconfirmed??[]).filter(id=>!refreshed.has(id)),...csvMissing
+    ])]
       : !result.complete ? [...retained.keys()].map(linkId) : undefined;
     for (const [url,offer] of candidates) retained.set(url,offer);
     const snapshot: Snapshot = { ...result,offers:[...retained.values()],accepted:candidates.size,
-      revision:randomUUID(),checkedAt,unconfirmed,...(channel==='manual' && {productCheck:previous?.productCheck}) };
+      revision:randomUUID(),checkedAt,unconfirmed,...(channel==='manual' && {productCheck:previous?.productCheck,pendingChecks:previous?.pendingChecks}) };
     book.set(channel,snapshot);
     const data = queue(book,settings);
     data.summary = {checked:result.checked,accepted:candidates.size,skipped:result.checked-candidates.size};

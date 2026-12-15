@@ -541,7 +541,7 @@ export default function RetailOffers() {
           <p>Choose an offer marked “Meets target” to preview its text. Photos, orders and publication stay disabled.</p>
           {queue.newPreview.selections.length > 0 && <details open={queue.newPreview.selections.length<=6}>
             <summary className="ro-link">Review selection · {queue.newPreview.selections.filter(s=>s.shown).length} visible · {queue.newPreview.selections.filter(s=>!s.shown).length} hidden</summary>
-            <p>Choose “Selected product pages” to recheck supported F.Hinds, Chapelle, WATCHO and Rubicon watches. Other imports need a fresh manual check within 24 hours.</p>
+            <p>Choose “Selected product pages” to recheck supported models from F.Hinds, Chapelle, WATCHO, Rubicon, Francis &amp; Gaye and Watches of Switzerland. Other imports need a fresh manual check within 24 hours.</p>
             <ul className="ro-preview-list">
             {queue.newPreview.selections.map(selection => {
               const offer = queue.offers.find(item => item.id === selection.offerId);
