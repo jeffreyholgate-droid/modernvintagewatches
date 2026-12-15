@@ -1,0 +1,57 @@
+// Public build inputs only. Never source contact details from auth, customer
+// or account records. Structural checks cannot verify identity or delivery.
+export function supportEmail(value:unknown):string | null {
+  if (typeof value !== 'string') return null;
+  const address = value.trim();
+  if (address.length > 254 || !/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i.test(address)) return null;
+  const [user,domain] = address.split('@');
+  if(user.length > 64 || domain.split('.').some(part=>part.length>63) ||
+    /(?:^|\.)(?:example\.(?:com|net|org)|invalid|example|test|localhost)$/i.test(domain)) return null;
+  return address;
+}
+
+function publicText(value:unknown,limit:number) {
+  if(typeof value!=='string' || /[<>\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(value)) return null;
+  const text=value.trim().replace(/ +/g,' ');
+  if(text.length<2 || text.length>limit || !/\p{L}/u.test(text) ||
+    /\b(?:tbd|tbc|todo|placeholder|example|dummy|unknown|changeme|your (?:name|address|company))\b|https?:|@/i.test(text)) return null;
+  return text;
+}
+
+function ukAddress(value:unknown) {
+  const text=publicText(value,250);
+  // Require a delivery line and a UK postcode. Actual serviceability needs a human check.
+  return text && /\p{L}.{3,}[ ,](?:GIR\s?0AA|[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b/iu.test(text) ? text : null;
+}
+
+export function checkBusinessProfile(env:Record<string,unknown>) {
+  const issues:string[]=[];
+  function required<T>(field:string,value:T|null) {
+    if(value===null) issues.push(field);
+    return value;
+  }
+  const support=required('VITE_MVW_SUPPORT_EMAIL',supportEmail(env.VITE_MVW_SUPPORT_EMAIL));
+  const privacy=env.VITE_MVW_PRIVACY_EMAIL
+    ? required('VITE_MVW_PRIVACY_EMAIL',supportEmail(env.VITE_MVW_PRIVACY_EMAIL)) : support;
+  const kind=env.VITE_MVW_SELLER_TYPE;
+  if(kind!=='sole-trader' && kind!=='limited-company') issues.push('VITE_MVW_SELLER_TYPE');
+  const name=required('VITE_MVW_SELLER_NAME',publicText(env.VITE_MVW_SELLER_NAME,150));
+  const address=required('VITE_MVW_BUSINESS_ADDRESS',ukAddress(env.VITE_MVW_BUSINESS_ADDRESS));
+  const returns=required('VITE_MVW_RETURNS_ADDRESS',ukAddress(env.VITE_MVW_RETURNS_ADDRESS));
+  let company:{number:string,jurisdiction:string,office:string} | null=null;
+  if(kind==='limited-company') {
+    const number=env.VITE_MVW_COMPANY_NUMBER;
+    const jurisdiction=env.VITE_MVW_REGISTERED_IN;
+    const office=required('VITE_MVW_REGISTERED_OFFICE',ukAddress(env.VITE_MVW_REGISTERED_OFFICE));
+    const validNumber=typeof number==='string' && /^(?![A-Z]*0+$)(?:\d{8}|[A-Z]{2}\d{6})$/.test(number);
+    const validPlace=typeof jurisdiction==='string' && ['England and Wales','Wales','Scotland','Northern Ireland'].includes(jurisdiction);
+    if(!validNumber) issues.push('VITE_MVW_COMPANY_NUMBER');
+    if(!validPlace) issues.push('VITE_MVW_REGISTERED_IN');
+    if(validNumber && validPlace && office) company={number,jurisdiction,office};
+  }
+  // Keep the existing preview contact usable even if the rest is incomplete.
+  // Never show a partial legal identity or a guessed return address.
+  return {support,privacy,issues, seller:issues.length ? null : {name,address,returns,company}};
+}
+
+export type BusinessProfile=ReturnType<typeof checkBusinessProfile>;
