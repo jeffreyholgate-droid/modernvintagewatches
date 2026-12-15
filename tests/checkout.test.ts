@@ -185,11 +185,13 @@ test('browser redirects and completion require a matching sandbox session', asyn
     for (const status of ['open', 'complete']) await assert.rejects(submit(id, status, '/c/pay/' + id));
   }
   const id = 'cs_test_valid123';
-  for (const path of ['/c/pay/cs_live_other', '/c/pay/cs_test_other', '/c/pay/' + id + '/other', '/?id=' + id]) {
+  for (const path of ['/c/pay/cs_live_other', '/c/pay/cs_test_other', '/g/pay/cs_test_other', '/g/pay/' + id + '/extra', '/x/pay/' + id, '/c/pay/' + id + '/other', '/?id=' + id]) {
     await assert.rejects(submit(id, 'open', path));
   }
-  const path = '/c/pay/' + id + '?locale=en-GB#fragment';
-  assert.equal(await submit(id, 'open', path), 'https://checkout.stripe.com' + path);
+  for (const prefix of ['/c/pay/', '/g/pay/']) {
+    const path = prefix + id + '?locale=en-GB#fragment';
+    assert.equal(await submit(id, 'open', path), 'https://checkout.stripe.com' + path);
+  }
 });
 
 test('legacy retry payload omits untrusted display prices and validates Stripe redirect', async () => {

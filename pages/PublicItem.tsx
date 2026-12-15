@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { fetchItem } from '../lib/api';
 import { useCart } from '../lib/cart';
-import { checkoutErrorMessage, checkoutNeedsPriceRefresh, requestCheckout } from '../lib/checkout';
+import { checkoutErrorMessage, checkoutNeedsPriceRefresh, hasCheckoutAttempt, requestCheckout, resumeExistingCheckout } from '../lib/checkout';
 import { formatPence, publicPrice, quotedCartLine } from '../lib/cart-pricing';
 import { storefrontPhotos, oakSourceUrl, type DisplayPhoto } from '../lib/watch-photos';
 import { PublishState } from '../types';
@@ -102,10 +102,30 @@ const PublicItem: React.FC = () => {
   }
 
   if (!item) {
+    // The public API hides a reserved watch, even from the buyer who started checkout.
+    // Resume only this tab’s existing single-item attempt, with no new price or purchase.
+    const prior = id ? [{ id, qty: 1 }] : [];
+    const canResume = !!id && hasCheckoutAttempt(prior);
+    const resume = async () => {
+      if (!canResume || busy) return;
+      setBusy(true);
+      setCheckoutError('');
+      try { window.location.href = await resumeExistingCheckout(prior); }
+      catch (error) { setCheckoutError(checkoutErrorMessage(error)); }
+      finally { setBusy(false); }
+    };
     return (
       <div className="bg-page min-h-screen pt-28 flex items-center justify-center">
         <div className="px-6 text-center">
-          <p className="text-muted">This item isn’t available.</p>
+          {canResume ? <>
+            <h1 className="font-serif text-3xl">Continue your test checkout</h1>
+            <p className="mt-3 text-muted max-w-md">This watch is currently unavailable. Check your existing session to finish or view its payment status. Use test details only.</p>
+            <button type="button" disabled={busy} onClick={resume}
+              className="block mx-auto mt-6 bg-[#212722] text-white px-6 py-3 text-sm disabled:opacity-60">
+              {busy ? 'Checking…' : 'Resume test checkout'}
+            </button>
+          </> : <p className="text-muted">This item isn’t available.</p>}
+          {checkoutError && <p role="alert" className="mt-4 max-w-md text-sm">{checkoutError}</p>}
           <Link to="/pre-owned" className="inline-block mt-6 text-sm underline">Return to watches</Link>
         </div>
       </div>

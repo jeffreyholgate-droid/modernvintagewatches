@@ -90,7 +90,7 @@ export async function requestCheckout(
   catch { throw new Error(errors.CHECKOUT_UNAVAILABLE); }
   // Stripe may add a query and a fragment, but the payment path must identify this test session.
   if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com' || url.port || url.username || url.password ||
-      url.pathname !== '/c/pay/' + data.id) {
+      (url.pathname !== '/c/pay/' + data.id && url.pathname !== '/g/pay/' + data.id)) {
     throw new Error(errors.CHECKOUT_UNAVAILABLE);
   }
   // Keep the originating basket for Stripe's generic cancel URL, including Buy Now
