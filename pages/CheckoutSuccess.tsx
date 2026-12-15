@@ -11,6 +11,9 @@ const progressLabels: Record<string, string> = {
   inspected: 'Inspected · awaiting dispatch',
   dispatched: 'Dispatched',
   refund_requested: 'Refund requested',
+  refund_pending: 'Refund pending',
+  partial_refund: 'Partially refunded',
+  payment_review: 'Payment status under review',
   refunded: 'Full refund confirmed',
 };
 const orderLabels: Record<OrderStatus, string> = {
@@ -31,12 +34,14 @@ const CheckoutSuccess: React.FC = () => {
   const [testMode, setTestMode] = useState(false);
   const [orderProgress, setOrderProgress] = useState<string | null>(null);
   const [orderStatus, setOrderStatus] = useState<OrderStatus | null>(null);
+  const [refunded, setRefunded] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     setConfirmation('checking');
     setOrderStatus(null);
     setOrderProgress(null);
+    setRefunded(null);
     setTestMode(false);
     if (!sessionId) {
       setConfirmation('unconfirmed');
@@ -49,7 +54,7 @@ const CheckoutSuccess: React.FC = () => {
           cache: 'no-store',
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok || typeof data.testMode !== 'boolean' || !Object.hasOwn(orderLabels, data.orderStatus)) {
+        if (!response.ok || data.testMode !== true || typeof data.paid !== 'boolean' || !Object.hasOwn(orderLabels, data.orderStatus)) {
           throw new Error('UNCONFIRMED');
         }
         if (!controller.signal.aborted) {
@@ -60,7 +65,14 @@ const CheckoutSuccess: React.FC = () => {
           setTestMode(data.testMode);
           setOrderStatus(data.orderStatus);
           if (data.paid === true && typeof data.orderProgress === 'string' && Object.hasOwn(progressLabels, data.orderProgress)) {
-            setOrderProgress(data.orderProgress);
+            if (data.orderProgress === 'refunded' || data.orderProgress === 'partial_refund') {
+              if (!Number.isSafeInteger(data.refundedPence) || data.refundedPence <= 0) {
+                setOrderProgress('payment_review');
+              } else {
+                setRefunded(new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(data.refundedPence / 100));
+                setOrderProgress(data.orderProgress);
+              }
+            } else setOrderProgress(data.orderProgress);
           }
           setConfirmation(data.paid === true ? 'paid' : data.status === 'expired' ? 'unconfirmed' : 'pending');
         }
@@ -71,13 +83,21 @@ const CheckoutSuccess: React.FC = () => {
     return () => controller.abort();
   }, [sessionId, attempt]);
 
-  const heading = {
+  const updates: Record<string, [string, string]> = {
+    refund_requested: ['Test refund requested', 'We have recorded the request. Stripe has yet to confirm the refund.'],
+    refund_pending: ['Test refund pending', 'Stripe is processing the refund. Check again shortly for confirmation.'],
+    refunded: ['Test refund confirmed', `Stripe has confirmed a full test refund of ${refunded}.`],
+    partial_refund: ['Partial test refund', `Stripe has confirmed a test refund of ${refunded}. A balance remains on the test payment.`],
+    payment_review: ['Test payment under review', 'We cannot confirm the latest payment or refund status. Please check again later.'],
+  };
+  const update = testMode ? updates[orderProgress ?? orderStatus ?? ''] : undefined;
+  const heading = update?.[0] ?? {
     checking: 'Checking payment',
     paid: testMode ? 'Test payment recorded' : 'Payment received',
     pending: 'Payment not yet confirmed',
     unconfirmed: 'Payment could not be confirmed',
   }[confirmation];
-  const message = {
+  const message = update ? `${update[1]} No money was taken and no watch will be sent.` : {
     checking: 'Please wait while we check your payment status.',
     paid: testMode
       ? 'Stripe recorded this test payment. No money was taken and no watch will be sent.'
@@ -92,12 +112,12 @@ const CheckoutSuccess: React.FC = () => {
         <div role="status" aria-live="polite">
           <h1 className="text-2xl tracking-tight">{heading}</h1>
           <p className="mt-4 text-muted leading-relaxed">{message}</p>
-          {orderStatus ? <p className="mt-4 text-sm">{testMode ? 'Test order' : 'Order'} · {orderProgress ? progressLabels[orderProgress] : orderLabels[orderStatus]}</p> : null}
+          {orderStatus && !update ? <p className="mt-4 text-sm">{testMode ? 'Test order' : 'Order'} · {orderProgress ? progressLabels[orderProgress] : orderLabels[orderStatus]}</p> : null}
         </div>
         {confirmation === 'paid' && sessionId ? (
           <p className="mt-3 text-xs text-muted break-all">Payment reference ending {sessionId.slice(-8)}</p>
         ) : null}
-        {sessionId && confirmation !== 'checking' && (confirmation !== 'paid' || orderStatus === 'pending_payment') ? (
+        {sessionId && confirmation !== 'checking' ? (
           <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-6 text-sm underline">
             Check payment again
           </button>

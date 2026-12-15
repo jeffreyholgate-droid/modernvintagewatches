@@ -5,7 +5,8 @@ import { EbayClient } from '../server/ebay.js';
 import { Category } from '../types.js';
 import { attachCheckoutSession, getOrderByCheckoutKey, getOrderById, reserveOrder } from './_lib/orders.js';
 import { getOperations } from './_lib/order-operations.js';
-import { linkedPaymentStatus, startOrderCheckout } from './_lib/checkout-order.js';
+import { startOrderCheckout } from './_lib/checkout-order.js';
+import { customerPayment } from './_lib/customer-payment.js';
 import {
   authoritativeLines, CHECKOUT_MARKER, checkoutConfiguration,
   CheckoutError, parseCheckoutKey, parseCheckoutLines,
@@ -25,16 +26,16 @@ export default async function handler(req: any, res: any) {
       if (!process.env.STRIPE_SECRET_KEY || !/^(?:sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY)) return json(res, 503, { error: 'CHECKOUT_UNAVAILABLE' });
       const Stripe = (await import('stripe')).default;
       const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      const session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ['payment_intent.latest_charge'] });
       if (session.id !== sessionId || session.livemode !== false || session.metadata?.checkout_origin !== CHECKOUT_MARKER || !session.metadata?.order_id) {
         return json(res, 404, { error: 'SESSION_NOT_FOUND' });
       }
       const order = await getOrderById(session.metadata.order_id);
       if (!order) return json(res, 404, { error: 'SESSION_NOT_FOUND' });
-      const payment = linkedPaymentStatus(session, order);
-      const operation = payment.paid && order.status === 'paid_awaiting_source'
-        ? (await getOperations([order.id])).get(order.id) : null;
-      return json(res, 200, { ...payment, orderProgress: operation?.state ?? null });
+      const payment = await customerPayment(session, order,
+        async () => (await getOperations([order.id])).get(order.id)?.state ?? null,
+        intentId => stripe.refunds.list({ payment_intent: intentId, limit: 100 }));
+      return json(res, 200, payment);
     }
 
     const { stripeKey, origin } = checkoutConfiguration(process.env);
