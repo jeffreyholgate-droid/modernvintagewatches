@@ -37,11 +37,19 @@ const Navigation = () => {
   const signedIn = useSyncExternalStore(subscribeAdminAuth, hasToken);
   const isAdmin = location.pathname.startsWith('/admin');
 
+  const [toolsOpen,setToolsOpen]=React.useState(false);
+  React.useEffect(()=>setToolsOpen(false),[location,signedIn]);
+
   if (isAdmin) {
     return (
-      <nav className="bg-stone-950 text-white border-b border-stone-800 sticky top-0 z-50">
+      <nav aria-label="Administration" className="admin-nav bg-stone-950 text-white border-b border-stone-800 sticky top-0 z-50"
+        onKeyDown={e=>{if(e.key==='Escape'&&toolsOpen){setToolsOpen(false);document.getElementById('operator-button')?.focus()}}}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3">
+          <div className="operator-compact">
+            <Link to="/admin" className="font-semibold">MVW · Dashboard</Link>
+            <button id="operator-button" aria-expanded={toolsOpen} aria-controls="operator-tools" onClick={()=>setToolsOpen(value=>!value)}>{toolsOpen?'Close':'Menu'}</button>
+          </div>
+          <div id="operator-tools" data-open={toolsOpen} className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <Link to="/admin" className="flex items-center space-x-2">
                 <span className="text-xl font-bold bg-amber-600 px-2 py-1 rounded tracking-tighter text-white">MVW</span>
@@ -55,7 +63,8 @@ const Navigation = () => {
                 <Link to="/admin/settings" className={`text-[10px] font-bold uppercase tracking-widest hover:text-amber-400 ${location.pathname === '/admin/settings' ? 'text-amber-500' : 'text-stone-400'}`}>Settings</Link>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-3"><Link to="/admin/studio" className="text-xs text-amber-400">Photo studio</Link>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3"><Link to="/admin/retail" className="text-xs text-amber-400">Retail sourcing</Link>
+              <Link to="/admin/studio" className="text-xs text-amber-400">Photo studio</Link>
               <Link to="/admin/proofs" aria-current={location.pathname === '/admin/proofs' ? 'page' : undefined}
                 className="text-xs text-amber-400 aria-[current=page]:underline underline-offset-4">Cover proofs</Link>
               <Link to="/admin/portraits" className="text-xs text-amber-400">Portraits</Link>
@@ -72,6 +81,46 @@ const Navigation = () => {
 
   return <PublicNavigation />;
 };
+
+function CustomerMenu(){
+  const [open,setOpen]=React.useState(false);
+  const button=React.useRef<HTMLButtonElement>(null);
+  const wrap=React.useRef<HTMLDivElement>(null);
+  const location=useLocation();
+  React.useEffect(()=>{setOpen(false)},[location]);
+  React.useEffect(()=>{
+    if(!open)return;
+    function closeOutside(event:Event){
+      if(!wrap.current?.contains(event.target as Node))setOpen(false);
+    }
+    function escape(event:KeyboardEvent){
+      if(event.key==='Escape'){setOpen(false);button.current?.focus()}
+    }
+    document.addEventListener('pointerdown',closeOutside);
+    document.addEventListener('focusin',closeOutside);
+    document.addEventListener('keydown',escape);
+    return ()=>{
+      document.removeEventListener('pointerdown',closeOutside);
+      document.removeEventListener('focusin',closeOutside);
+      document.removeEventListener('keydown',escape);
+    };
+  },[open]);
+  return <div className="customer-menu" ref={wrap}>
+    <button ref={button} type="button" aria-label="Customer information" aria-expanded={open}
+      aria-controls="customer-links" onClick={()=>setOpen(value=>!value)}>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.4">
+        <path d={open?'M3 3l14 14M3 17L17 3':'M1 5h18M1 10h18M1 15h18'} />
+      </svg>
+    </button>
+    <div id="customer-links" hidden={!open} onClick={()=>setOpen(false)}>
+      <Link to="/ordering">How ordering works</Link>
+      <Link to="/reviews">Customer reviews</Link>
+      <Link to="/ordering?topic=returns">Returns and refunds</Link>
+      <Link to="/ordering?topic=help">Help and contact</Link>
+      <Link to="/ordering?topic=privacy">Privacy and storage</Link>
+    </div>
+  </div>;
+}
 
 const PublicNavigation: React.FC = () => {
   const cart = useCart();
@@ -100,13 +149,14 @@ const PublicNavigation: React.FC = () => {
           <Link to="/reviews" className="shop-section shop-extra">Reviews</Link>
         </div>
 
-        <div className="flex items-center gap-5">
+        <div className="shop-tools flex items-center gap-5">
           <Link to="/bag" className="shop-bag relative text-xs uppercase tracking-[0.25em] hover:text-black">
             Bag
             <span className="ml-2 inline-flex items-center justify-center text-[10px] border border-line px-2 py-0.5 rounded-full text-muted">
               {cart.count}
             </span>
           </Link>
+          <CustomerMenu/>
         </div>
       </div>
     </nav>

@@ -49,8 +49,8 @@ const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex justify-between items-center">
+    <div className="space-y-8 max-w-6xl mx-auto p-4 sm:p-6">
+      <div className="flex flex-wrap gap-4 justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">System Settings</h1>
           <p className="text-slate-500">Configure global business rules and automation thresholds</p>
@@ -79,8 +79,8 @@ const SettingsPage: React.FC = () => {
               <div className="flex space-x-4">
                 <input 
                   type="number" 
-                  className="flex-1 bg-slate-50 border border-slate-200 rounded-lg p-2 text-sm"
-                  placeholder="Min"
+                  className="min-w-0 flex-1 bg-slate-50 border border-slate-200 rounded-lg p-2 text-sm"
+                  aria-label="Minimum sourcing price in pounds" placeholder="Min"
                   value={settings.priceMin[cat]}
                   onChange={e => setSettings({
                     ...settings, 
@@ -89,8 +89,8 @@ const SettingsPage: React.FC = () => {
                 />
                 <input 
                   type="number" 
-                  className="flex-1 bg-slate-50 border border-slate-200 rounded-lg p-2 text-sm"
-                  placeholder="Max"
+                  className="min-w-0 flex-1 bg-slate-50 border border-slate-200 rounded-lg p-2 text-sm"
+                  aria-label="Maximum sourcing price in pounds" placeholder="Max"
                   value={settings.priceMax[cat]}
                   onChange={e => setSettings({
                     ...settings, 
@@ -106,7 +106,7 @@ const SettingsPage: React.FC = () => {
             <input 
               type="number" 
               className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-sm"
-              value={settings.publishTarget}
+              aria-label="Publish target in items" value={settings.publishTarget}
               onChange={e => setSettings({...settings, publishTarget: parseInt(e.target.value)})}
             />
           </div>
@@ -131,7 +131,7 @@ const SettingsPage: React.FC = () => {
                   <p className="text-[10px] text-slate-500 mb-1">{cat}</p>
                   <input 
                     type="number" 
-                    min={5}
+                    aria-label="Watch margin in percent" min={5}
                     max={60}
                     step={0.01}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-sm"

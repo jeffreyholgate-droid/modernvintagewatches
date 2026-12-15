@@ -51,8 +51,6 @@
   .boutique{padding:4rem 0 0}
   .boutique-lead {grid-template-columns:1fr;min-height:0}
   .lead-copy {padding:2.4rem 1.5rem}
-  .lead-portrait {min-height:clamp(21rem,85vw,28rem)}
-  .lead-portrait .watch-photo-frame>img{object-fit:contain}
   .lead-links {margin-top:1.5rem}
   .home-selection,.home-notes {margin-inline:1.5rem}
   .home-notes,.reference-body {grid-template-columns:1fr;gap:1rem}
@@ -69,4 +67,31 @@
   .lead-copy h1 {font-size:clamp(1.9rem,8.8vw,2.7rem)}
   .lead-intro {font-size:.93rem}
   .shop-footer>div {gap:1.25rem}
+}
+.operator-compact{display:none}
+@media(max-width:780px) {
+  .operator-compact{display:flex;align-items:center;justify-content:space-between;min-height:3.5rem;font-size:.9rem}
+  .operator-compact button{padding:.75rem;color:#ffdb91}
+  #operator-tools[data-open=false],#operator-tools>div:first-child>a:first-child{display:none}
+  #operator-tools{display:grid;gap:.5rem;max-height:65dvh;overflow:auto;padding-top:0}
+  #operator-tools>div:first-child>div,#operator-tools>div:last-child{display:grid;grid-template-columns:1fr 1fr;gap:.2rem .6rem;width:100%}
+  #operator-tools a,#operator-tools button{font-size:.8rem;letter-spacing:normal;text-transform:none;min-height:44px;display:flex;align-items:center}
+}
+.customer-menu {display:none}
+@media(max-width:850px){
+  .customer-menu {display:block}
+  .customer-menu button {display:grid;place-items:center;min-width:44px;min-height:44px;margin-right:-.5rem}
+  .shop-tools {gap:.45rem}
+  #customer-links {position:absolute;top:100%;inset-inline:0;background:white;padding:.5rem 1.5rem 1rem;box-shadow:0 12px 20px #172d2914;max-height:calc(100dvh - 4rem);overflow:auto;border-top:1px solid #deded9}
+  #customer-links a {font-size:.97rem;display:block;padding:.8rem .15rem;border-bottom:1px solid #eeeae4}
+  .lead-portrait {min-height:calc(86vw + 3rem)}
+  .lead-portrait .watch-photo-frame>img{object-fit:cover}
+}
+@media(max-width:365px){
+  .shop-navigation>div {padding-inline:.7rem}
+  .shop-links {gap:.63rem}
+  .shop-tools {gap:0}
+  .shop-section,.shop-bag {letter-spacing:.07em}
+  .lead-links {gap:.45rem}
+  .lead-links .shop-button {padding-inline:.4rem}
 }

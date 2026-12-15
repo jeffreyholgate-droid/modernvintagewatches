@@ -1,3 +1,4 @@
+import {useCatalogueRefresh} from '../lib/useCatalogueRefresh';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AppStateItem } from '../lib/store';
@@ -11,6 +12,7 @@ import { CollectionHeader, EmptyCollection, useCollectionFilter } from './Collec
 
 const PublicStore: React.FC = () => {
   const filters=useCollectionFilter();
+  const generation=useCatalogueRefresh();
   const {query,sort}=filters;
   const [items, setItems] = useState<AppStateItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,7 +29,7 @@ const PublicStore: React.FC = () => {
       .catch(() => { if (alive) setLoadError(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [retry]);
+  }, [retry,generation]);
 
   const filtered = useMemo(() => {
     const q = query.replace(/[\s-]+/g,'').toLowerCase();

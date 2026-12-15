@@ -1,3 +1,4 @@
+import {useCatalogueRefresh} from '../lib/useCatalogueRefresh';
 import React, {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {fetchPublicItems, fetchNewWatches} from '../lib/api';
@@ -10,6 +11,7 @@ import {Category,PublishState} from '../types';
 import './boutique.css';
 
 export default function Home(){
+  const generation=useCatalogueRefresh();
   const [feature,setFeature]=useState<AppStateItem>();
   const [fresh,setFresh]=useState<NewWatchListing[]>([]);
   const [loaded,setLoaded]=useState(false);
@@ -20,8 +22,9 @@ export default function Home(){
       if(controller.signal.aborted)return;
       const eligible=items.filter(x=>x.category===Category.WATCH && x.status==='ACTIVE' &&
         (x.publishStatus===PublishState.PUBLISHED||x.creamCover||x.espressoCover) && storefrontPhotos(x).length);
+      setFailed(false);
       setFeature(eligible.find(x=>x.titleBoutique?.includes('Santos Galbée'))||eligible[0]);
-    }).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setLoaded(true)});
+    }).catch(()=>{if(!controller.signal.aborted)setFeature(undefined)}).finally(()=>{if(!controller.signal.aborted)setLoaded(true)});
     fetchNewWatches(controller.signal).then(items=>{
       if(controller.signal.aborted)return;
       const selection:NewWatchListing[]=[];
@@ -32,15 +35,15 @@ export default function Home(){
         if(watch&&!selection.includes(watch))selection.push(watch);
       }
       setFresh(selection);
-    }).catch(()=>{});
+    }).catch(()=>{if(!controller.signal.aborted)setFresh([])});
     return ()=>controller.abort();
-  },[]);
+  },[generation]);
   const title=feature?.titleBoutique||feature?.titleRaw||'';
   return <div className="boutique">
     <section className={'boutique-lead'+(loaded&&(!feature||failed)?' lead-simple':'')}>
       <div className="lead-copy">
         <p className="eyebrow">Modern Vintage Watches</p>
-        <h1>A watch worth<br/><em>looking closer at.</em></h1>
+        <h1>Watches worth<br/><em>a closer look.</em></h1>
         <p className="lead-intro">Explore pre-owned watches with their original photographs, or browse new models selected by reference.</p>
         <div className="lead-links"><Link className="shop-button" to="/pre-owned">Explore pre-owned</Link>
           <Link className="shop-button shop-outline" to="/new">Discover new watches</Link></div>
@@ -53,7 +56,7 @@ export default function Home(){
     {fresh.length>0&&<section className="home-selection">
       <div><h2>From the new collection</h2><Link className="journal-link" to="/new">View all new watches →</Link></div>
       <ul>{fresh.map(w=><li key={newPath(w)}><Link to={newPath(w)}>
-        <img loading="lazy" src={w.stockImage} alt={w.brand+' '+w.model} referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
+        <img key={w.stockImage} loading="lazy" src={w.stockImage} alt={w.brand+' '+w.model} referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
         <span className="eyebrow">{w.brand}</span><h3>{w.model}</h3>
         <small>Ref. {w.reference} · Stock photograph</small>
       </Link></li>)}</ul>

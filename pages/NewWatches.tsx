@@ -1,3 +1,4 @@
+import {useCatalogueRefresh} from '../lib/useCatalogueRefresh';
 import React, {useEffect, useState} from 'react';
 import {Link,useParams,useLocation} from 'react-router-dom';
 import {matchingModel,newPath} from '../lib/new-links';
@@ -10,14 +11,14 @@ const searchable=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 
 function StockView({item,priority}:{item:NewWatchListing; priority:boolean}){
   const dialog=React.useRef<HTMLDialogElement>(null);
-  const [failed,setFailed]=useState(false);
+  const [failed,setFailed]=useState<string>();
   const title=item.brand+' '+item.model+' · '+item.reference;
-  if(!item.stockImage||failed) return <div className="stock-photo text-sm text-muted">Photograph unavailable</div>;
+  if(!item.stockImage||failed===item.stockImage) return <div className="stock-photo text-sm text-muted">Photograph unavailable</div>;
   return <>
     <button type="button" className="stock-photo" aria-label={'Enlarge '+title}
       onClick={()=>dialog.current?.showModal()}>
       <img src={item.stockImage} alt={title} loading={priority?'eager':'lazy'} decoding="async"
-        referrerPolicy="no-referrer" onError={()=>setFailed(true)}/>
+        referrerPolicy="no-referrer" onError={()=>setFailed(item.stockImage)}/>
       <span aria-hidden="true">+</span>
     </button>
     <dialog ref={dialog} className="stock-dialog" aria-label={title}
@@ -34,18 +35,19 @@ function StockView({item,priority}:{item:NewWatchListing; priority:boolean}){
 
 export default function NewWatches(){
   const filters=useCollectionFilter();
+  const generation=useCatalogueRefresh();
   const [items,setItems]=useState<NewWatchListing[]>([]);
   const [state,setState]=useState<'loading'|'error'|'ready'>('loading');
   const [attempt,setAttempt]=useState(0);
 
   useEffect(()=>{
     const controller=new AbortController();
-    setState('loading');
+    setState(current=>current==='ready'?'ready':'loading');
     fetchNewWatches(controller.signal).then(watches=>{
       if(!controller.signal.aborted){setItems(watches);setState('ready');}
     }).catch(()=>{if(!controller.signal.aborted)setState('error');});
     return ()=>controller.abort();
-  },[attempt]);
+  },[attempt,generation]);
 
   const {brand,code}=useParams();
   const location=useLocation();

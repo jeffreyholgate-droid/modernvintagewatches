@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { fetchLogs } from '../lib/api';
 
 const SyncStatus: React.FC = () => {
+  const [loading,setLoading]=useState(true);
   const [logs, setLogs] = useState<any[]>([]);
   const [error, setError] = useState<string>('');
 
@@ -12,19 +13,20 @@ const SyncStatus: React.FC = () => {
         const l = await fetchLogs(50);
         setLogs(l);
       } catch (e: any) {
-        setError(e?.data?.error ? `Error: ${e.data.error}` : 'Error loading logs');
-      }
+        setError('Could not load the audit log. Refresh this page to try again.');
+      } finally {setLoading(false);}
     })();
   }, []);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 max-w-6xl mx-auto p-4 sm:p-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Job Logs & History</h1>
-        <p className="text-slate-500">Audit trail of all automated background tasks</p>
+        <p className="text-slate-500">The 50 most recent log entries</p>
       </div>
 
-      {error && <div className="text-xs text-slate-500">{error}</div>}
+      {error && <p role="alert">{error}</p>}
+      {!error && (loading || !logs.length) && <p role="status">{loading?'Loading audit log…':'No log entries yet.'}</p>}
 
       <div className="space-y-4">
         {logs.map((log, idx) => {
@@ -34,8 +36,8 @@ const SyncStatus: React.FC = () => {
             <div className={`mt-1 p-2 rounded-lg ${ok ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'}`}>
               <i className={`fa-solid ${ok ? 'fa-check' : 'fa-triangle-exclamation'}`}></i>
             </div>
-            <div className="ml-4 flex-grow">
-              <div className="flex justify-between items-start">
+            <div className="ml-4 min-w-0 flex-grow [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap gap-2 justify-between items-start">
                 <div>
                   <h4 className="font-bold text-slate-900">{log.level || 'LOG'}</h4>
                   <p className="text-sm text-slate-600 mt-1">{log.message}</p>
