@@ -22,7 +22,7 @@ export async function signAdminToken(payload: { role: 'admin' }) {
 
 export async function verifyAdminToken(token: string) {
   const secret = getSecret();
-  const { payload } = await jwtVerify(token, secret);
+  const { payload } = await jwtVerify(token, secret, { algorithms: ['HS256'], requiredClaims: ['exp'] });
   if (payload.role !== 'admin') throw new Error('Invalid role');
   return payload;
 }

@@ -178,6 +178,20 @@ test('frontend rejects failed responses, missing redirect URLs and unsafe redire
   }
 });
 
+test('browser redirects and completion require a matching sandbox session', async () => {
+  const submit = (id: string, status: string, path: string) => requestCheckout([quotedLine], async () =>
+    Response.json({ id, status, url: 'https://checkout.stripe.com' + path }), storage());
+  for (const id of ['cs_live_fixture', 'cs_unknown', 'cs_test_', 'cs_test_' + 'x'.repeat(249)]) {
+    for (const status of ['open', 'complete']) await assert.rejects(submit(id, status, '/c/pay/' + id));
+  }
+  const id = 'cs_test_valid123';
+  for (const path of ['/c/pay/cs_live_other', '/c/pay/cs_test_other', '/c/pay/' + id + '/other', '/?id=' + id]) {
+    await assert.rejects(submit(id, 'open', path));
+  }
+  const path = '/c/pay/' + id + '?locale=en-GB#fragment';
+  assert.equal(await submit(id, 'open', path), 'https://checkout.stripe.com' + path);
+});
+
 test('legacy retry payload omits untrusted display prices and validates Stripe redirect', async () => {
   let payload: any;
   const result = await requestCheckout([{ id: 'watch-1', qty: 1, priceGbp: 0.01 } as any], async (_url, options) => {

@@ -1,25 +1,30 @@
 import { json, methodNotAllowed, readJson } from '../_lib/respond.js';
 import { signAdminToken } from '../_lib/auth.js';
+import { createHash, timingSafeEqual } from 'node:crypto';
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
-  const body = await readJson(req);
-  const password = (body?.password ?? '').toString();
+  let body;
+  try { body = await readJson(req); }
+  catch { return json(res, 400, { error: 'INVALID_JSON' }); }
+  const password = body?.password;
 
   const expected = process.env.ADMIN_PASSWORD;
-  if (!expected) {
-    return json(res, 500, { error: 'SERVER_NOT_CONFIGURED', detail: 'Missing ADMIN_PASSWORD' });
+  if (!expected || !process.env.ADMIN_JWT_SECRET) {
+    return json(res, 503, { error: 'SIGN_IN_UNAVAILABLE' });
   }
 
-  if (!password || password !== expected) {
+  if (typeof password !== 'string' || !password || !timingSafeEqual(digest(password), digest(expected))) {
     return json(res, 401, { error: 'INVALID_CREDENTIALS' });
   }
 
   try {
     const token = await signAdminToken({ role: 'admin' });
     return json(res, 200, { token });
-  } catch (e: any) {
-    return json(res, 500, { error: 'TOKEN_ERROR', detail: e?.message ?? 'unknown' });
+  } catch {
+    return json(res, 503, { error: 'SIGN_IN_UNAVAILABLE' });
   }
 }
 

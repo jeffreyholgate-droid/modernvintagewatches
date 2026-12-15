@@ -80,7 +80,7 @@ export async function requestCheckout(
     }
     throw new CheckoutRequestError(data?.error);
   }
-  if (typeof data?.id !== 'string' || !/^cs_(?:test_|live_)?[A-Za-z0-9]+$/.test(data.id) || data.id.length > 256) {
+  if (typeof data?.id !== 'string' || !/^cs_test_[A-Za-z0-9]+$/.test(data.id) || data.id.length > 256) {
     throw new Error(errors.CHECKOUT_UNAVAILABLE);
   }
   if (data.status === 'complete') return `/#/checkout/success?session_id=${encodeURIComponent(data.id)}`;
@@ -88,7 +88,9 @@ export async function requestCheckout(
   let url: URL;
   try { url = new URL(data?.url); }
   catch { throw new Error(errors.CHECKOUT_UNAVAILABLE); }
-  if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com' || url.port || url.username || url.password) {
+  // Stripe may add a query and a fragment, but the payment path must identify this test session.
+  if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com' || url.port || url.username || url.password ||
+      url.pathname !== '/c/pay/' + data.id) {
     throw new Error(errors.CHECKOUT_UNAVAILABLE);
   }
   // Keep the originating basket for Stripe's generic cancel URL, including Buy Now
