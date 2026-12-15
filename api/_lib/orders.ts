@@ -142,7 +142,7 @@ export async function getOrderById(orderId: string): Promise<Order | null> {
   return data === null ? null : parseOrder(data) as Order;
 }
 
-export async function reserveOrder(input: ReserveOrderInput): Promise<Order> {
+export async function reserveOrder(input: ReserveOrderInput, sandboxCoverHash?: string): Promise<Order> {
   requireUuid(input?.checkoutKey);
   let origin: URL;
   try { origin = new URL(input.checkoutOrigin); } catch { throw new OrderError('INVALID_ORDER'); }
@@ -155,7 +155,8 @@ export async function reserveOrder(input: ReserveOrderInput): Promise<Order> {
       !Number.isSafeInteger(line.amountPence) || line.amountPence < 50 || line.amountPence > 99999999) ||
     new Set(input.lines.map(line => line.itemId)).size !== input.lines.length ||
     input.lines.reduce((total, line) => total + line.amountPence, 0) > 99999999) throw new OrderError('INVALID_ORDER');
-  return parseOrder(await rpc('mvw_reserve_order', {
+  return parseOrder(await rpc(sandboxCoverHash ? 'mvw_reserve_sandbox_portrait' : 'mvw_reserve_order', {
+    ...(sandboxCoverHash ? { p_cover_hash: sandboxCoverHash } : {}),
     p_checkout_key: input.checkoutKey, p_checkout_origin: input.checkoutOrigin,
     p_lines: input.lines.map(({ itemId, amountPence, pricing }) => {
       const canonical = parsePricing(pricing, amountPence, 'INVALID_ORDER');

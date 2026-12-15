@@ -7,6 +7,7 @@ import { espressoPath, espressoStorage } from './espresso-storage.js';
 
 type Cover = { itemId: string; sourceUrl: string; outputSha256: string };
 
+import { approvedPortrait, sandboxApproval } from './sandbox-portrait.js';
 import {creamShopPreview} from '../preview-scope.js';
 export {creamShopPreview};
 
@@ -51,13 +52,18 @@ export function selectShopCovers(items: AppStateItem[], covers: Map<string, Cove
 
 // Re-read the same selection and cover as the catalogue for each new sale.
 // Do not touch existing orders, reservations or payment reconciliation.
-export async function saleItem(id: string) {
+export async function saleItem(id: string): Promise<(AppStateItem & { sandboxCoverHash?: string }) | null> {
   const item = await reviewedItem(id);
-  if (!item || item.status !== 'ACTIVE' || item.publishStatus !== PublishState.PUBLISHED ||
+  if (!item || item.status !== 'ACTIVE' ||
       item.category !== Category.WATCH || !suitable(item)) return null;
-  if (!creamShopPreview()) return matchesPublishedCover(item) ? item : null;
+  if (!creamShopPreview()) return item.publishStatus === PublishState.PUBLISHED && matchesPublishedCover(item) ? item : null;
   const covers = await loadCoverRelease(await portraitStorage());
-  return selectShopCovers([item], covers).length ? item : null;
+  const [selected] = selectShopCovers([item], covers);
+  if (!selected) return null;
+  if (item.publishStatus === PublishState.PUBLISHED) return item;
+  if (item.publishStatus !== PublishState.DRAFT || !selected.cover ||
+      !approvedPortrait(selected.cover, await sandboxApproval())) return null;
+  return { ...item, sandboxCoverHash: selected.cover.outputSha256 };
 }
 
 // Only this separate release can put a proof on the preview shop. Studio review
@@ -65,7 +71,8 @@ export async function saleItem(id: string) {
 export async function previewShopItems(items: AppStateItem[]): Promise<AppStateItem[]> {
   if (!creamShopPreview()) throw Error('Preview storefront unavailable');
   const bucket = await portraitStorage();
-  const selected = selectShopCovers(items, await loadCoverRelease(bucket));
+  const [covers, approval] = await Promise.all([loadCoverRelease(bucket), sandboxApproval()]);
+  const selected = selectShopCovers(items, covers);
   const creamPaths = selected.filter(row => row.path && !row.espresso).map(row => row.path);
   const espressoPaths = selected.filter(row => row.espresso).map(row => row.path);
   const urls = new Map<string, string>();
@@ -90,6 +97,7 @@ export async function previewShopItems(items: AppStateItem[]): Promise<AppStateI
     // include documents, identifiers or other photographs awaiting review.
     const portrait = { sourceUrl: cover.sourceUrl, imageUrl };
     return { ...visible, photoReview: null, imageUrls: [cover.sourceUrl],
+      ...(item.publishStatus === PublishState.DRAFT && approvedPortrait(cover, approval) ? { previewCheckout: true } : {}),
       ...(espresso ? { espressoCover: portrait } : { creamCover: portrait }) };
   });
 }

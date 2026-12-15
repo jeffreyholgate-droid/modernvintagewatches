@@ -47,18 +47,31 @@ export default async function handler(req: any, res: any) {
     const ebay = new EbayClient();
     const Stripe = (await import('stripe')).default;
     const stripe = new Stripe(stripeKey);
+    const testPortraits = new Map<string, string>();
     const checkout = await startOrderCheckout({ checkoutKey, origin, lines }, {
       getOrderByCheckoutKey,
       reserveOrder: async input => {
         // The source-offer lookup may span a change made in Inventory.
         const latest = await Promise.all(input.lines.map(line => saleItem(line.itemId)));
         if (latest.some(item => !item)) throw new CheckoutError('ITEM_UNAVAILABLE', 409);
+        const match = latest[0]?.sandboxCoverHash;
+        if (testPortraits.size || latest.some(item => item?.sandboxCoverHash)) {
+          if (input.lines.length !== 1 || !match || testPortraits.get(input.lines[0].itemId) !== match) {
+            throw new CheckoutError('ITEM_CHANGED', 409);
+          }
+          return reserveOrder(input, match);
+        }
         return reserveOrder(input);
       },
       attachCheckoutSession,
       quote: async (requested) => {
         const quoted = await authoritativeLines(requested, {
-          getItem: saleItem,
+          getItem: async id => {
+            const item = await saleItem(id);
+            if (item?.sandboxCoverHash) testPortraits.set(id, item.sandboxCoverHash);
+            return item;
+          },
+          canTestDraft: id => requested.length === 1 && testPortraits.has(id),
           getSourceOffer: (id) => ebay.getSourceItem(id, Category.WATCH),
           getSettings,
         });

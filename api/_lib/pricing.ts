@@ -114,7 +114,7 @@ export function pricedItem<T extends { priceGbp: number; shippingGbp: number; ca
 ) {
   // Project the public catalogue explicitly. Future supplier and review fields stay private.
   const publicKeys = ['id','titleBoutique','description','category','imageUrls','photoReview',
-    'status','publishStatus','lastSeenAt','firstSeenAt','creamCover','espressoCover'];
+    'status','publishStatus','lastSeenAt','firstSeenAt','creamCover','espressoCover','previewCheckout'];
   const visibleItem = admin ? item : Object.fromEntries(publicKeys
     .filter(key=>Object.hasOwn(item,key))
     .map(key=>[key,(item as Record<string,unknown>)[key]]));

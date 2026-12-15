@@ -192,3 +192,44 @@ test('new pricing RPCs preserve service-only order permissions and cannot bypass
     await assert.rejects(reserve([quote()], keyB), /ITEM_UNAVAILABLE/);
   } finally { await db.exec('reset role'); }
 });
+
+test('a reviewed preview portrait can be tested without publishing, weakening live checks or revealing the album',async()=>{
+  await db.exec(await readFile('db/preview/sandbox-portrait.sql','utf8'));
+  const testOrigin='https://mvw-studio-preview.vercel.app', hash='b'.repeat(64);
+  const testReserve=(site=testOrigin,digest=hash,lines=[quote()],key=keyA)=>db.query<{o:Order}>(
+    'select public.mvw_reserve_sandbox_portrait($1::uuid,$2,$3::jsonb,$4) as o',[key,site,JSON.stringify(lines),digest]);
+  await db.exec(`update public.items set publish_state='DRAFT', image_urls='["test-image"]' where id='watch-a';
+    insert into public.settings(id,data) values ('storefront-preview:new-watches:v1','{}'),
+      ('photo-selection:watch-a','{"decision":"suitable","revision":"review-1","sourceUrl":"test-image"}');`);
+  await assert.rejects(testReserve(),/ITEM_UNAVAILABLE/);
+  await db.query(`insert into public.settings(id,data)
+    select 'storefront-preview:sandbox-portrait:v1', jsonb_build_object('itemId',id,'revision','review-1','coverHash',$1::text,'sourceUrl','test-image',
+      'listing',jsonb_build_array(ebay_item_id,url,title_raw,title_boutique,description,price_gbp,shipping_gbp,seller_name,image_urls))
+      from public.items where id='watch-a'`,[hash]);
+  for (const role of ['anon','authenticated']) {
+    await db.exec('set role '+role);
+    await assert.rejects(testReserve(),/permission denied/);
+    await assert.rejects(db.query('select * from public.mvw_sandbox_portrait()'),/permission denied/);
+    await db.exec('reset role');
+  }
+  await assert.rejects(reserve(),/ITEM_UNAVAILABLE/);
+  await assert.rejects(testReserve(origin),/INVALID_ORDER/);
+  await assert.rejects(testReserve(testOrigin,'a'.repeat(64)),/ITEM_UNAVAILABLE/);
+  await assert.rejects(testReserve(testOrigin,hash,[quote('watch-b')]),/ITEM_UNAVAILABLE/);
+  await assert.rejects(testReserve(testOrigin,hash,[quote(),quote('watch-b')]),/INVALID_ORDER/);
+  await assert.rejects(testReserve(testOrigin,hash,[{...quote(),amountPence:100}]),/PRICE_CHANGED/);
+  for (const edit of ["update public.items set image_urls='[]'", "update public.items set description='Changed'",
+     "update public.settings set data='{}' where id='photo-selection:watch-a'"]) {
+    await db.exec('begin; '+edit);
+    await assert.rejects(testReserve(),/ITEM_UNAVAILABLE/);
+    await db.exec('rollback');
+  }
+  await assertNoReservation();
+  await db.exec('set role service_role');
+  const order=(await testReserve()).rows[0].o;
+  assert.equal(order.totalPence,quote().amountPence);
+  assert.deepEqual((await testReserve()).rows[0].o,order);
+  await assert.rejects(testReserve(testOrigin,hash,[quote()],keyB),/ITEM_UNAVAILABLE/);
+  await db.exec('reset role');
+  assert.deepEqual((await db.query("select status,publish_state from public.items where id='watch-a'")).rows,[{status:'RESERVED',publish_state:'DRAFT'}]);
+});

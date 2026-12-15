@@ -64,6 +64,7 @@ export type SourceOffer = Pick<AppStateItem, 'priceGbp' | 'shippingGbp'> &
   Partial<Pick<AppStateItem, 'imageUrls' | 'sellerName' | 'titleRaw'>>;
 export type CheckoutDependencies = {
   getItem: (id: string) => Promise<AppStateItem | null>;
+  canTestDraft?: (id: string) => boolean;
   getSourceOffer: (ebayItemId: string) => Promise<SourceOffer | null>;
   getSettings: () => Promise<Pick<Settings, 'marginPercent' | 'pricingPolicy'>>;
 };
@@ -72,7 +73,8 @@ export async function authoritativeLines(lines: CheckoutLine[], deps: CheckoutDe
   const settings = await deps.getSettings();
   return Promise.all(lines.map(async ({ id, expectedAmountPence }) => {
     const item = await deps.getItem(id);
-    if (!item || item.category !== 'WATCH' || item.publishStatus !== 'PUBLISHED' || item.status !== 'ACTIVE' ||
+    if (!item || item.category !== 'WATCH' || item.status !== 'ACTIVE' ||
+        (item.publishStatus !== 'PUBLISHED' && !(item.publishStatus === 'DRAFT' && deps.canTestDraft?.(item.id))) ||
         (item.photoSelection && item.photoSelection.decision !== 'suitable')) {
       throw new CheckoutError('ITEM_UNAVAILABLE', 409);
     }

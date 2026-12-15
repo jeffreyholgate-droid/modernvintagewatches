@@ -17,6 +17,7 @@ export interface AppStateItem extends EbayItem {
   score: number;
   photoReview?: WatchPhoto[] | null;
   oakPhotoReview?: WatchPhoto[];
+  previewCheckout?: boolean;
   creamCover?: StudioCover;
   espressoCover?: StudioCover;
   espressoRelease?: EspressoRelease;
