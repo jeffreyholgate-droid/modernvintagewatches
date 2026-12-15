@@ -16,7 +16,7 @@ export type Operation = {
 };
 export type SourceCheck =
   | { status: 'unavailable' | 'unknown'; checkedAt: string }
-  | { status: 'available'; checkedAt: string; costPence: number; savedCostPence: number | null };
+  | { status: 'available'; checkedAt: string; match?: 'matched' | 'listing_changed' | 'cost_changed' | 'unverified'; costPence: number; savedCostPence: number | null };
 
 function operation(row: any): Operation {
   if (!states.includes(row?.state) || !Number.isSafeInteger(row.revision) || row.revision < 1 ||

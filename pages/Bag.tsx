@@ -126,6 +126,7 @@ const Bag: React.FC = () => {
                   <span className="text-sm">Total</span>
                   <span className="text-sm">{cart.totalPence === null ? 'To be confirmed' : formatPence(cart.totalPence)}</span>
                 </div>
+                <p className="mt-4 text-xs leading-relaxed text-muted">Our planned UK service includes inspection and tracked returns at our expense. Estimated delivery is 7–10 calendar days from order. <Link className="underline" to="/ordering?topic=returns">Returns and refunds</Link></p>
                 <p id="sandbox-notice" className="mt-5 bg-[#f6f3ed] p-4 text-sm leading-6 text-stone-800">
                   <strong>Test payments only.</strong> Use a Stripe test card and fictional UK details. No money will be taken and no watch will be sent.
                 </p>

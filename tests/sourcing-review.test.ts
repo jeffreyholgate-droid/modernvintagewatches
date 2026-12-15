@@ -1,0 +1,33 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Category } from '../types.js';
+import { reviewOffer, sourcingCheck } from '../api/_lib/sourcing-review.js';
+import type { OrderLine } from '../api/_lib/orders.js';
+
+const saved = {id:'w1',ebayItemId:'v1|123|0',url:'https://www.ebay.co.uk/itm/123',category: Category.WATCH,
+  titleRaw:'Listing A',sellerName:'Sample seller',imageUrls:['one','two'],priceGbp:100,shippingGbp:5};
+const line = {itemId:saved.id,ebayItemId:saved.ebayItemId,sourceUrl:saved.url,amountPence:20000,title:'Watch',
+  pricing:{sourceItemPence:10000,sourceShippingPence:500}} as OrderLine;
+const evidence = {snapshot:async()=>saved,live:async()=>saved};
+test('sourcing requires fresh, matching information for every watch', async()=>{
+  const check=await reviewOffer(line,evidence);
+  assert.equal(check.status,'available');
+  if (check.status==='available') assert.equal(check.match,'matched');
+  assert.equal(await sourcingCheck([line],evidence),null);
+  for (const change of [{titleRaw:'Different'},{sellerName:'Another'},{imageUrls:['two','one']},{ebayItemId:'v1|456|0'}]) {
+    assert.equal(await sourcingCheck([line],{...evidence,live:async()=>({...saved,...change})}),'SOURCE_LISTING_CHANGED');
+  }
+  assert.equal(await sourcingCheck([line,{...line,itemId:'other'}],evidence),'SOURCE_LISTING_CHANGED');
+});
+test('a changed item price or shipping blocks sourcing even if the sum is identical', async()=>{
+  for (const change of [{priceGbp:99,shippingGbp:6},{priceGbp:101},{shippingGbp:0},{priceGbp:100.001}]) {
+    assert.equal(await sourcingCheck([line],{...evidence,live:async()=>({...saved,...change})}),'SOURCE_COST_CHANGED');
+  }
+});
+test('incomplete, withdrawn and uncertain offers cannot start sourcing', async()=>{
+  assert.equal(await sourcingCheck([],evidence),'SOURCE_UNVERIFIED');
+  assert.equal(await sourcingCheck([{...line,pricing:null}],evidence),'SOURCE_UNVERIFIED');
+  assert.equal(await sourcingCheck([line],{...evidence,snapshot:async()=>null}),'SOURCE_UNVERIFIED');
+  assert.equal(await sourcingCheck([line],{...evidence,live:async()=>null}),'SOURCE_UNAVAILABLE');
+  assert.equal(await sourcingCheck([line],{...evidence,live:async()=>{throw Error('supplier timeout')}}),'SOURCE_UNVERIFIED');
+});

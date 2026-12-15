@@ -1,4 +1,5 @@
 import { matchesBrand, matchesReference, newWatchLimit } from '../lib/new-watch-copy';
+import { carriageReview } from '../lib/watch-shipping.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { addRetailOffer, fetchRetailOffers, hasToken, importRetailCSV, scanRetailOffers, updateNewWatchPreview } from '../lib/api';
@@ -406,6 +407,7 @@ function OfferTable({ offers, preview, busy, onSelect }: {
           </td>
           <td data-label="MVW estimate">{price == null ? 'Unavailable' : formatPence(price)}
             {item.estimatedContributionPence!=null&&<small><b>{formatPence(item.estimatedContributionPence)}</b> contribution</small>}
+            {price != null && price > 250000 && <small className="text-amber-900">{carriageReview(price).note}</small>}
             {price != null && <small>{price > item.rrpPence ? 'Above RRP' : `${discount(price, item.rrpPence)}% below RRP`}</small>}
           </td>
           <td data-label="Review"><span className="ro-tag" data-status={status}>{states[status]}</span>

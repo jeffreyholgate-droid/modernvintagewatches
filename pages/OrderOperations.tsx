@@ -1,3 +1,4 @@
+import { carriageReview } from '../lib/watch-shipping.js';
 import React, { useRef, useState } from 'react';
 import { manageOrder, type AdminOrderSummary } from '../lib/api';
 import { formatPence } from '../lib/cart-pricing';
@@ -12,7 +13,7 @@ const reasons: Record<RefundReason, string> = {
 
 const transitions = {
   awaiting_source: [{ action: 'purchase_in_progress', label: 'Start sourcing',
-    confirm: 'Reserve this order for manual sourcing? Check each listing and confirm the actual purchase cost before buying.' }],
+    confirm: 'Recheck Stripe and every eBay listing, then record a test sourcing hold? No watch will be purchased.' }],
   purchase_in_progress: [
     { action: 'sourced', label: 'Record purchase', confirm: 'Have you purchased every watch in this order?' },
     { action: 'awaiting_source', label: 'Release sourcing hold', confirm: 'Confirm that no watch in this order was purchased.' },
@@ -39,10 +40,13 @@ function describeSource(check: SourceCheck) {
   if (check.status === 'unavailable') return 'eBay does not currently show a qualifying UK fixed-price offer.';
   if (check.status !== 'available') return '';
   const difference = check.savedCostPence === null ? null : check.costPence - check.savedCostPence;
+  if (check.match === 'listing_changed') return 'The listing, photos or seller changed. Keep sourcing on hold.';
+  if (check.match === 'unverified') return 'The saved order cannot be verified against this listing. Keep sourcing on hold.';
+  if (check.match === 'cost_changed') return 'The price or postage changed. Keep sourcing on hold. Current cost including postage is ' + formatPence(check.costPence) + '.';
   const comparison = difference === null ? 'No saved cost to compare.'
     : difference === 0 ? 'Matches the saved cost.'
     : `${formatPence(Math.abs(difference))} ${difference > 0 ? 'above' : 'below'} the saved cost.`;
-  return `Estimated source cost with postage ${formatPence(check.costPence)}. ${comparison} Confirm at eBay before buying.`;
+  return `Estimated source cost with postage ${formatPence(check.costPence)}. ${comparison} Test check only. No purchase was made.`;
 }
 
 export function OrderOperations({ order, onChange }: { order: AdminOrderSummary; onChange: (operation: Operation) => void }) {
@@ -101,6 +105,10 @@ export function OrderOperations({ order, onChange }: { order: AdminOrderSummary;
     } catch (caught) {
       const code = caught instanceof Error ? caught.message : '';
       setError(code === 'OPERATION_CHANGED' ? 'Another admin changed this order. Refresh before continuing.'
+        : code === 'SOURCE_COST_CHANGED' ? 'The supplier price or postage changed. Review the offer before proceeding.'
+        : code === 'SOURCE_LISTING_CHANGED' ? 'The seller, photos or listing changed. Keep the order on hold.'
+        : code === 'SOURCE_UNAVAILABLE' ? 'The supplier no longer offers this watch. Review the refund request.'
+        : code === 'SOURCE_UNVERIFIED' ? 'The supplier could not be verified. Check the offer and retry before sourcing.'
         : code === 'PAYMENT_ALREADY_REFUNDING' ? 'Stripe shows a refund or a pending refund. Review the payment in Stripe.'
         : code === 'PAYMENT_DISPUTED' ? 'Stripe has flagged a payment dispute. Stop fulfilment and review it in Stripe.'
         : code === 'PAYMENT_REVIEW_REQUIRED' ? 'Check this payment in Stripe again and review any previous refund attempts before continuing.'
@@ -113,6 +121,11 @@ export function OrderOperations({ order, onChange }: { order: AdminOrderSummary;
   }
 
   return <div className="mt-6 space-y-4 border-t border-line pt-4 text-sm" aria-busy={busy}>
+    {['awaiting_source','purchase_in_progress','sourced','inspected'].includes(state) && <div className="space-y-1 text-sm bg-stone-50 p-4">
+      <p className="font-medium">Delivery review · {formatPence(order.totalPence)} if sent together</p>
+      <p>{carriageReview(order.totalPence).note}</p>
+      <p className="text-muted">Check the signature service, packaging, invoice and Secursus terms. Get written confirmation for returns after delivery. MVW pays return postage.</p>
+    </div>}
     {['awaiting_source', 'purchase_in_progress'].includes(state) && <ul className="space-y-2">
       {order.lines.map(line => {
         const checked = sources[line.itemId];

@@ -1,8 +1,16 @@
 import { json, methodNotAllowed, readJson } from './_lib/respond.js';
 import { requireAdmin } from './_lib/auth.js';
 import { getOrderById, listRecentOrders, OrderError } from './_lib/orders.js';
-import { checkSource, getOperations, inspectSandboxRefund, paymentReview, verifyFulfilmentPayment, recordOperation, refundReasons } from './_lib/order-operations.js';
+import { getOperations, inspectSandboxRefund, paymentReview, verifyFulfilmentPayment, recordOperation, refundReasons } from './_lib/order-operations.js';
 import { EbayClient } from '../server/ebay.js';
+import { getItemById } from './_lib/db.js';
+import { Category } from '../types.js';
+import { reviewOffer, sourcingCheck } from './_lib/sourcing-review.js';
+
+function sourceEvidence() {
+  const ebay = new EbayClient();
+  return { snapshot: getItemById, live: (id: string) => ebay.getSourceItem(id, Category.WATCH) };
+}
 
 const operatorActions = ['purchase_in_progress', 'awaiting_source', 'sourced', 'inspected',
   'dispatched', 'refund_requested'] as const;
@@ -60,7 +68,7 @@ async function manageOrder(req: any, res: any) {
     }
     const line = order.lines.find(value => value.itemId === itemId);
     if (!line) return json(res, 404, { error: 'ORDER_LINE_NOT_FOUND' });
-    const source = await checkSource(line, id => new EbayClient().getPurchasableItem(id));
+    const source = await reviewOffer(line, sourceEvidence());
     return json(res, 200, { source });
   }
 
@@ -88,6 +96,12 @@ async function manageOrder(req: any, res: any) {
       return json(res, 200, { refund, operation, review });
     }
     verifyFulfilmentPayment(inspection, revision, action, body.receipt, body.acknowledged);
+    if (action === 'purchase_in_progress') {
+      // Even an earlier green check cannot authorise a changed watch. This records
+      // a sourcing hold only. There is no call to a supplier payment endpoint.
+      const issue = await sourcingCheck(order.lines, sourceEvidence());
+      if (issue) return json(res, 409, { error: issue });
+    }
   }
 
   return json(res, 200, {

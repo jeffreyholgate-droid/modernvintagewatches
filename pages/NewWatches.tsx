@@ -1,3 +1,4 @@
+import WatchService from './WatchService.js';
 import React, {useEffect, useState} from 'react';
 import {Link,useParams,useLocation} from 'react-router-dom';
 import {matchingModel,newPath} from '../lib/new-links.js';
@@ -65,6 +66,7 @@ export default function NewWatches(){
           <div><dt>UK delivery</dt><dd>Included in estimate</dd></div>
         </dl>
         <aside className="view-only"><strong>For preview only.</strong> This stock photograph shows the model. We haven’t reserved an individual watch and we aren’t taking orders for this collection.</aside>
+        <WatchService model={selected.brand+' '+selected.model} reference={selected.reference} />
         <div className="mt-6 flex flex-wrap gap-6">
           <Link to={'/new?brand='+encodeURIComponent(selected.brand)} className="journal-link">Browse {selected.brand}</Link>
           <Link to="/ordering" className="journal-link">How sourcing works</Link>

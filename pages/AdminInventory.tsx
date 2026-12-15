@@ -1,4 +1,5 @@
 
+import { carriageReview } from '../lib/watch-shipping.js';
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -518,6 +519,7 @@ const InventoryPricing: React.FC<{ item: AppStateItem }> = ({ item }) => {
       <p>Target gross margin: {(pricing.marginBps / 100).toFixed(2)}%</p>
       <p className="font-semibold text-sm">Retail: {formatPence(pricing.retailPricePence)}</p>
       <p>UK delivery included</p>
+      <p className="text-amber-900 max-w-xs">{carriageReview(pricing.retailPricePence).note}</p>
       <p>Estimated payment fee: {formatPence(pricing.estimatedFeePence)}</p>
       <p>Est. contribution after fee: {formatPence(pricing.estimatedContributionPence)}</p>
       <p className="text-[10px] text-stone-500">Fee allowance only; no customer surcharge. Other business costs are not deducted.</p>

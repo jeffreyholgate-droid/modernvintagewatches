@@ -5,6 +5,7 @@ import { useCart } from '../lib/cart';
 import { checkoutErrorMessage, checkoutNeedsPriceRefresh, hasCheckoutAttempt, requestCheckout, resumeExistingCheckout } from '../lib/checkout';
 import { canTestCheckout, formatPence, publicPrice, quotedCartLine } from '../lib/cart-pricing';
 import { storefrontPhotos, oakSourceUrl, type DisplayPhoto } from '../lib/watch-photos';
+import WatchService from './WatchService.js';
 import { WatchPhoto } from './WatchPhoto';
 
 const PublicItem: React.FC = () => {
@@ -185,11 +186,8 @@ const PublicItem: React.FC = () => {
               </p>
             </div>
 
-            <div className="mt-8 border-t border-line pt-8 text-xs text-muted leading-relaxed">
-              <p>
-                Condition and accessories are based on the seller’s listing. In the proposed service, we would inspect the watch in person before dispatch.
-              </p>
-            </div>
+            <p className="mt-3 text-xs text-muted leading-relaxed">Condition and accessories are based on the seller’s listing. We check the watch in person before dispatch.</p>
+            <WatchService model={title} />
           </div>
         </div>
       </div>
