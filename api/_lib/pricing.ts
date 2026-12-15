@@ -112,8 +112,12 @@ export function publicPricing(quote: PricingQuote): PublicPricingQuote {
 export function pricedItem<T extends { priceGbp: number; shippingGbp: number; category: Category }>(
   item: T, settings: Parameters<typeof pricingForItem>[1], admin: boolean,
 ) {
-  const { priceGbp: _sourcePrice, shippingGbp: _sourceShipping, ...publicItem } = item;
-  const visibleItem = admin ? item : publicItem;
+  // Project the public catalogue explicitly. Future supplier and review fields stay private.
+  const publicKeys = ['id','titleBoutique','description','category','imageUrls','photoReview',
+    'status','publishStatus','lastSeenAt','firstSeenAt','creamCover','espressoCover'];
+  const visibleItem = admin ? item : Object.fromEntries(publicKeys
+    .filter(key=>Object.hasOwn(item,key))
+    .map(key=>[key,(item as Record<string,unknown>)[key]]));
   try {
     const quote = pricingForItem(item, settings);
     return { ...visibleItem, pricing: admin ? quote : publicPricing(quote) };

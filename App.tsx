@@ -1,19 +1,20 @@
+import Home from './pages/Home';
 
 import React, { useSyncExternalStore } from 'react';
 import { Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
-import AdminDashboard from './pages/AdminDashboard';
-import AdminInventory from './pages/AdminInventory';
-import RetailOffers from './pages/RetailOffers';
-import VirtualStudio from './pages/VirtualStudio';
-import MattePortraits from './pages/MattePortraits';
-import CoverProofs from './pages/CoverProofs';
-import AdminOrders from './pages/AdminOrders';
+const AdminDashboard = React.lazy(()=>import('./pages/AdminDashboard'));
+const AdminInventory = React.lazy(()=>import('./pages/AdminInventory'));
+const RetailOffers = React.lazy(()=>import('./pages/RetailOffers'));
+const VirtualStudio = React.lazy(()=>import('./pages/VirtualStudio'));
+const MattePortraits = React.lazy(()=>import('./pages/MattePortraits'));
+const CoverProofs = React.lazy(()=>import('./pages/CoverProofs'));
+const AdminOrders = React.lazy(()=>import('./pages/AdminOrders'));
 import PublicStore from './pages/PublicStore';
 import NewWatches from './pages/NewWatches';
 import './pages/collections.css';
 import PublicItem from './pages/PublicItem';
-import SettingsPage from './pages/Settings';
-import SyncStatus from './pages/SyncStatus';
+const SettingsPage = React.lazy(()=>import('./pages/Settings'));
+const SyncStatus = React.lazy(()=>import('./pages/SyncStatus'));
 import AdminLogin from './pages/AdminLogin';
 import Bag from './pages/Bag';
 import Ordering from './pages/Ordering';
@@ -74,13 +75,17 @@ const Navigation = () => {
 
 const PublicNavigation: React.FC = () => {
   const cart = useCart();
-  const {pathname} = useLocation();
-  const preOwned=pathname==='/'||pathname==='/pre-owned'||pathname.startsWith('/item/');
-  const newWatches=pathname==='/new';
+  const {pathname,search} = useLocation();
+  const topic=pathname==='/ordering'?new URLSearchParams(search).get('topic'):null;
+  const preOwned=pathname==='/pre-owned'||pathname.startsWith('/item/');
+  const newWatches=pathname==='/new'||pathname.startsWith('/new/');
   React.useEffect(()=>{
-    document.title=(newWatches?'New watches':preOwned?'Pre-owned watches':'Boutique')+' | Modern Vintage Watches';
+    const title=pathname==='/ordering'? (topic==='privacy'?'Privacy':topic==='help'?'Help':topic==='returns'?'Returns':'How ordering works'):
+      pathname==='/reviews'?'Customer reviews':pathname==='/bag'?'Your bag':pathname.startsWith('/checkout')?'Checkout':
+      newWatches?'New watches':preOwned?'Pre-owned watches':'New and pre-owned watches';
+    document.title=title+' | Modern Vintage Watches';
     window.scrollTo(0,0);
-  },[pathname,preOwned,newWatches]);
+  },[pathname,preOwned,newWatches,topic]);
 
   return (
     <nav className="bg-page border-b border-line fixed w-full top-0 z-50 shop-navigation" aria-label="Boutique">
@@ -117,13 +122,16 @@ const App: React.FC = () => {
   return (
     <CartProvider>
       <div className="min-h-screen flex flex-col font-sans bg-page text-black">
+        <a className="skip-main" href="#main-content" onClick={event=>{event.preventDefault();document.getElementById('main-content')?.focus()}}>Skip to content</a>
         <Navigation />
-        <main className="flex-grow">
+        <main id="main-content" tabIndex={-1} className="flex-grow outline-none">
+          <React.Suspense fallback={<p className="pt-28 px-6" role="status">Loading…</p>}>
           <Routes>
-            <Route path="/" element={<PublicStore />} />
+            <Route path="/" element={<Home />} />
             <Route path="/pre-owned" element={<PublicStore />} />
             <Route path="/used" element={<Navigate to="/pre-owned" replace />} />
             <Route path="/new" element={<NewWatches />} />
+            <Route path="/new/:brand/:code" element={<NewWatches />} />
             <Route path="/item/:id" element={<PublicItem />} />
             <Route path="/ordering" element={<Ordering />} />
             <Route path="/reviews" element={<Reviews />} />
@@ -147,16 +155,26 @@ const App: React.FC = () => {
               </section>
             } />
           </Routes>
+          </React.Suspense>
         </main>
-        <footer className="border-t border-line py-12 text-center">
-          <div className="mb-5 px-6 flex flex-wrap justify-center gap-x-6 gap-y-4 text-xs text-muted">
-            <Link to="/pre-owned" className="underline">Pre-owned watches</Link>
-            <Link to="/new" className="underline">New watches</Link>
-            <Link to="/ordering" className="underline">How ordering works</Link>
-            <Link to="/reviews" className="underline">Reviews</Link>
-            <Link to="/admin" className="underline">Admin</Link>
+        <footer className="shop-footer">
+          <div>
+            <div><Link to="/" className="boutique-name">Modern Vintage Watches</Link>
+              <small>© {new Date().getFullYear()} Modern Vintage Watches</small>
+              <Link to="/admin" className="text-muted">Admin sign in</Link>
+            </div>
+            <div><p className="eyebrow">Collections</p>
+              <Link to="/pre-owned">Pre-owned watches</Link>
+              <Link to="/new">New watches</Link>
+              <Link to="/reviews">Customer reviews</Link>
+            </div>
+            <div><p className="eyebrow">Client care</p>
+              <Link to="/ordering">How ordering works</Link>
+              <Link to="/ordering?topic=returns">Returns and refunds</Link>
+              <Link to="/ordering?topic=help">Help and contact</Link>
+              <Link to="/ordering?topic=privacy">Privacy</Link>
+            </div>
           </div>
-          <p className="text-[10px] uppercase tracking-[0.25em] text-muted">© {new Date().getFullYear()} Modern Vintage Watches</p>
         </footer>
       </div>
     </CartProvider>

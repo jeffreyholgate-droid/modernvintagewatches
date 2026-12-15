@@ -197,7 +197,7 @@ export default function AdminDashboard() {
         <h2 className={label}>Price a watch</h2>
         <p className="mt-3">One-watch forecast before unentered costs and overheads. Changes here stay local and do not change shop prices.</p>
         {outdated ? <p className="mt-3 text-amber-300">Refresh for current pricing.</p> :
-          ready && (offers || used) ? <Scenario key={refresh} choices={[...(offers?.candidates ?? []), ...(used?.candidates ?? [])]} settings={settings.data}/> :
+          ready && (offers || used) ? <div key={refresh}><Scenario choices={[...(offers?.candidates ?? []), ...(used?.candidates ?? [])]} settings={settings.data}/></div> :
           <Missing failed={settings.failed || (!!settings.data && !ready) || (inventory.failed && retail.failed)}/>}
       </section>
       <section className={card}>

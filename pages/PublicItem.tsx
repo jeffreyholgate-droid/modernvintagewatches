@@ -51,6 +51,7 @@ const PublicItem: React.FC = () => {
   }, [id, attempt]);
 
   const title = useMemo(() => item?.titleBoutique || item?.titleRaw || 'Item', [item]);
+  useEffect(()=>{if(item&&item.id===id)document.title=title+' | Modern Vintage Watches'},[item,id,title]);
   const photos = useMemo(() => storefrontPhotos(item), [item]);
   const draftPreview = !!(item?.creamCover || item?.espressoCover) && item.publishStatus === PublishState.DRAFT;
   const pricing = publicPrice(item);
@@ -94,7 +95,7 @@ const PublicItem: React.FC = () => {
           <button type="button" onClick={() => setAttempt(value => value + 1)} className="mt-6 text-sm underline">
             Try again
           </button>
-          <Link to="/" className="block mt-6 text-sm underline">Return to watches</Link>
+          <Link to="/pre-owned" className="block mt-6 text-sm underline">Return to watches</Link>
         </div>
       </div>
     );
@@ -105,7 +106,7 @@ const PublicItem: React.FC = () => {
       <div className="bg-page min-h-screen pt-28 flex items-center justify-center">
         <div className="px-6 text-center">
           <p className="text-muted">This item isn’t available.</p>
-          <Link to="/" className="inline-block mt-6 text-sm underline">Return to watches</Link>
+          <Link to="/pre-owned" className="inline-block mt-6 text-sm underline">Return to watches</Link>
         </div>
       </div>
     );
@@ -133,6 +134,10 @@ const PublicItem: React.FC = () => {
             {pricing ? <p className="mt-2 text-sm text-muted">UK delivery included</p>
               : <p className="mt-2 text-sm text-muted">We’re confirming the current price. Please try again shortly.</p>}
 
+            {!draftPreview&&<aside className="view-only mt-5">
+              <strong>Test checkout only.</strong> No watch will be bought or dispatched. Use test details only.
+              {' '}<Link className="underline" to="/ordering">How sourcing works</Link>
+            </aside>}
             {draftPreview ? <p className="mt-6 text-sm text-muted">Preview listing · Available to view only</p> :
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
@@ -147,7 +152,7 @@ const PublicItem: React.FC = () => {
                 disabled={busy || !pricing}
                 className="w-full bg-black text-white py-3 text-sm uppercase tracking-widest hover:opacity-90 disabled:opacity-50"
               >
-                {busy ? 'Starting checkout…' : 'Buy now'}
+                {busy ? 'Starting checkout…' : 'Test checkout'}
               </button>
             </div>}
 
@@ -163,7 +168,7 @@ const PublicItem: React.FC = () => {
 
             <div className="mt-8 border-t border-line pt-8 text-xs text-muted leading-relaxed">
               <p>
-                Condition and accessories are based on the seller’s listing. MVW checks the watch in person before dispatch.
+                Condition and accessories are based on the seller’s listing. In the proposed service, we would inspect the watch in person before dispatch.
               </p>
             </div>
           </div>

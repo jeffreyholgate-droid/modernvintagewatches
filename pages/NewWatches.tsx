@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link,useParams,useLocation} from 'react-router-dom';
+import {matchingModel,newPath} from '../lib/new-links';
 import {fetchNewWatches} from '../lib/api';
 import {formatPence} from '../lib/cart-pricing';
 import type { NewWatchListing } from '../server/retailers/types';
@@ -11,7 +12,7 @@ function StockView({item,priority}:{item:NewWatchListing; priority:boolean}){
   const dialog=React.useRef<HTMLDialogElement>(null);
   const [failed,setFailed]=useState(false);
   const title=item.brand+' '+item.model+' · '+item.reference;
-  if(!item.stockImage||failed) return null;
+  if(!item.stockImage||failed) return <div className="stock-photo text-sm text-muted">Photograph unavailable</div>;
   return <>
     <button type="button" className="stock-photo" aria-label={'Enlarge '+title}
       onClick={()=>dialog.current?.showModal()}>
@@ -20,7 +21,7 @@ function StockView({item,priority}:{item:NewWatchListing; priority:boolean}){
       <span aria-hidden="true">+</span>
     </button>
     <dialog ref={dialog} className="stock-dialog" aria-label={title}
-      onClick={e=>{if(e.target===dialog.currentTarget)dialog.current?.close();}}>
+      onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close();}}>
       <div>
         <button type="button" aria-label="Close photograph" onClick={()=>dialog.current?.close()}>×</button>
         <img src={item.stockImage} alt={title} loading="lazy" referrerPolicy="no-referrer"/>
@@ -46,6 +47,35 @@ export default function NewWatches(){
     return ()=>controller.abort();
   },[attempt]);
 
+  const {brand,code}=useParams();
+  const location=useLocation();
+  const from=typeof location.state?.collectionSearch==='string'&&location.state.collectionSearch.startsWith('?')?location.state.collectionSearch:'';
+  const selected=matchingModel<NewWatchListing>(items,brand,code);
+  useEffect(()=>{if(selected)document.title=selected.brand+' '+selected.reference+' | Modern Vintage Watches'},[selected]);
+  if(brand&&code) return <section className="reference-detail">
+    <Link to={'/new'+from} className="journal-link">← New watches</Link>
+    {state==='loading'?<p role="status" className="py-12">Loading watch…</p>:
+     state==='error'?<div role="alert" className="py-12"><p>We couldn’t check this watch.</p><button type="button" className="mt-5 underline" onClick={()=>setAttempt(n=>n+1)}>Try again</button></div>:
+     !selected?<div className="py-12"><h1>This reference is unavailable</h1><p>We’ve taken it out of the selection while pricing or availability needs checking.</p></div>:
+     <div className="reference-body">
+        <div key={selected.stockImage}>{selected.stockImage?<StockView item={selected} priority/>:<p>Photograph unavailable</p>}</div>
+        <div><p className="eyebrow">{selected.brand}</p><h1>{selected.model}</h1>
+        <p className="reference-note">{selected.note}</p>
+        <dl>
+          <div><dt>Reference</dt><dd>{selected.reference}</dd></div>
+          <div><dt>Collection</dt><dd>New watches</dd></div>
+          <div><dt>MVW estimate</dt><dd>{formatPence(selected.estimatePence)}</dd></div>
+          <div><dt>UK delivery</dt><dd>Included in estimate</dd></div>
+        </dl>
+        <aside className="view-only"><strong>For preview only.</strong> This stock photograph shows the model. We haven’t reserved an individual watch and we aren’t taking orders for this collection.</aside>
+        <div className="mt-6 flex flex-wrap gap-6">
+          <Link to={'/new?brand='+encodeURIComponent(selected.brand)} className="journal-link">Browse {selected.brand}</Link>
+          <Link to="/ordering" className="journal-link">How sourcing works</Link>
+        </div>
+        </div>
+     </div>}
+  </section>;
+
   const q=searchable(filters.query);
   const brands=[...new Set<string>(items.map(item=>item.brand))].sort((a,b)=>a.localeCompare(b,'en-GB'));
   const rows=items.filter(item=>(!filters.brand||filters.brand===item.brand)
@@ -69,10 +99,11 @@ export default function NewWatches(){
               <StockView item={item} priority={i<3}/>
               <div className="new-identity">
                 <p className="new-brand">{item.brand}</p>
-                <h2 className="font-serif">{item.model}</h2>
+                <h2 className="font-serif"><Link to={newPath(item)} state={{collectionSearch:filters.search}}>{item.model}</Link></h2>
                 <p className="new-ref">Ref. {item.reference}</p>
               </div>
               <p className="new-note">{item.note}</p>
+              <Link to={newPath(item)} state={{collectionSearch:filters.search}} aria-label={'View ' + item.brand+' '+item.reference} className="journal-link">View details →</Link>
               <div className="new-price"><p>MVW estimate</p><strong>{formatPence(item.estimatePence)}</strong></div>
             </li>)}
           </ol>

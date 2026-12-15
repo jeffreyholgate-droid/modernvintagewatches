@@ -30,10 +30,10 @@ export function CollectionHeader({isNew=false,filters,count,ready,brands}:{
       <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-[11px] uppercase tracking-[0.23em] text-muted">Modern Vintage Watches</p>
-          <h1 className="mt-2 text-3xl md:text-4xl tracking-tight">{isNew?'New watches':'Pre-owned watches'}</h1>
+          <h1 className="collection-title mt-2 text-3xl md:text-4xl tracking-tight">{isNew?'New watches':'Pre-owned watches'}</h1>
           <p className="mt-3 text-sm text-muted max-w-xl leading-relaxed">
-            {isNew?'A first look at the models we’re considering. Prices are estimates and orders are closed.':
-              'Explore each watch’s condition and original photograph. Prices include UK delivery.'}
+            {isNew?'Explore selected references and stock photographs. Prices are estimates. Orders are closed.':
+              'Compare each studio portrait with the original photograph. UK delivery is included in the estimate.'}
           </p>
         </div>
         <div className="w-full md:w-[360px] md:shrink-0">
@@ -71,8 +71,8 @@ export function CollectionHeader({isNew=false,filters,count,ready,brands}:{
 }
 
 export function EmptyCollection({isNew=false,hasWatches,clear}:{isNew?:boolean;hasWatches:boolean;clear:()=>void}) {
-  return <div className="collection-empty">
-    <h2 className="text-2xl tracking-tight">{hasWatches ? 'No watches match your search.' : isNew?'Our new selection is being prepared.':'Our pre-owned selection is being prepared.'}</h2>
+  return <div className="collection-empty text-center px-6">
+    <h2 className="text-2xl tracking-tight">{hasWatches ? 'No watches match your search.' : isNew?'We’re checking prices and availability.':'Our pre-owned selection is being prepared.'}</h2>
     <p className="mt-4 flex gap-5 justify-center text-sm flex-wrap">
       {hasWatches&&<button type="button" onClick={clear} className="underline underline-offset-4">Clear search</button>}
       <Link className="underline underline-offset-4" to={isNew?'/pre-owned':'/new'}>Explore {isNew?'pre-owned':'new'} watches</Link>

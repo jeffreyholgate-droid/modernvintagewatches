@@ -47,7 +47,7 @@ svg:focus-visible .backdrop-keyboard-marker { opacity: 1; }
 :root {
   --mvw-bg: #ffffff;
   --mvw-fg: #111111;
-  --mvw-muted: #6b7280;
+  --mvw-muted: #595c60;
   --mvw-line: #e5e7eb;
   --mvw-accent: #111111;
   --mvw-studio-light: #f9f6ef;
@@ -80,3 +80,6 @@ body {
 ::-webkit-scrollbar-track { background: #f3f4f6; }
 ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+
+:where(a,button,input,select,summary,textarea):focus-visible {outline: 2px solid #97743f;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}

@@ -51,7 +51,7 @@ const PublicStore: React.FC = () => {
 
   // A deliberately small selection deserves a whole page. Keep the regular
   // grid when a shopper narrows a larger collection with search.
-  if (!loading && !loadError && items.length === 1) {
+  if (!loading && !loadError && items.length === 1 && !query) {
     const watch = items[0];
     const title = watch.titleBoutique || watch.titleRaw;
     const price = publicPrice(watch);
@@ -71,7 +71,7 @@ const PublicStore: React.FC = () => {
               <p className="text-xl">{price ? formatPence(price.retailPricePence) : 'Price unavailable'}</p>
               {watch.publishStatus !== PublishState.PUBLISHED
                 ? <p className="mt-2 text-xs text-muted">Preview only · Unavailable to order</p>
-                : price && <p className="mt-2 text-xs text-muted">UK delivery included</p>}
+                : price && <p className="mt-2 text-xs text-muted">UK delivery included · Test checkout only</p>}
             </div>
             <Link to={path} state={{collectionSearch:filters.search}} className="mt-7 block text-center bg-black text-white text-xs uppercase tracking-widest px-5 py-4 hover:opacity-90">
               View watch and condition
@@ -101,21 +101,21 @@ const PublicStore: React.FC = () => {
         ) : (
           <div className={items.length === 2 ? 'max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-12'
             : items.length === 3 ? 'grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-12'
-            : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-12'}>
-            {filtered.map((item) => (
+            : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-x-4 md:gap-x-8 gap-y-12'}>
+            {filtered.map((item,index) => (
               <Link key={item.id} to={`/item/${item.id}`} state={{collectionSearch:filters.search}} className="group">
-                <WatchPhoto photo={storefrontPhotos(item)[0]} alt={item.titleBoutique || item.titleRaw} eager={items.length <= 3} />
+                <WatchPhoto photo={storefrontPhotos(item)[0]} alt={item.titleBoutique || item.titleRaw} eager={index<3} />
                 <div className="mt-4">
                   <p className="text-[10px] uppercase tracking-[0.25em] text-muted">
                     {(item.titleBoutique || item.titleRaw || '').split(' ')[0] || 'Watch'}
                   </p>
-                  <p className="mt-1 text-sm leading-snug">
+                  <p className="mt-2 text-sm md:text-lg font-serif leading-snug">
                     {item.titleBoutique || item.titleRaw}
                   </p>
                   <p className="mt-2 text-sm">{publicPrice(item) ? formatPence(publicPrice(item)!.retailPricePence) : 'Price unavailable'}</p>
                   {item.publishStatus !== PublishState.PUBLISHED
                     ? <p className="mt-1 text-xs text-muted">Preview only · Unavailable to order</p>
-                    : publicPrice(item) && <p className="mt-1 text-xs text-muted">UK delivery included</p>}
+                    : publicPrice(item) && <p className="mt-1 text-xs text-muted">UK delivery included · Test checkout only</p>}
                 </div>
               </Link>
             ))}

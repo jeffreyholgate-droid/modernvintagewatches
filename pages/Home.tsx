@@ -1,0 +1,68 @@
+import React, {useEffect, useState} from 'react';
+import {Link} from 'react-router-dom';
+import {fetchPublicItems, fetchNewWatches} from '../lib/api';
+import type {AppStateItem} from '../lib/store';
+import type {NewWatchListing} from '../server/retailers/types';
+import {storefrontPhotos} from '../lib/watch-photos';
+import {WatchPhoto} from './WatchPhoto';
+import {newPath} from '../lib/new-links';
+import {Category,PublishState} from '../types';
+import './boutique.css';
+
+export default function Home(){
+  const [feature,setFeature]=useState<AppStateItem>();
+  const [fresh,setFresh]=useState<NewWatchListing[]>([]);
+  const [loaded,setLoaded]=useState(false);
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetchPublicItems().then(items=>{
+      if(controller.signal.aborted)return;
+      const eligible=items.filter(x=>x.category===Category.WATCH && x.status==='ACTIVE' &&
+        (x.publishStatus===PublishState.PUBLISHED||x.creamCover||x.espressoCover) && storefrontPhotos(x).length);
+      setFeature(eligible.find(x=>x.titleBoutique?.includes('Santos Galbée'))||eligible[0]);
+    }).catch(()=>{}).finally(()=>{if(!controller.signal.aborted)setLoaded(true)});
+    fetchNewWatches(controller.signal).then(items=>{
+      if(controller.signal.aborted)return;
+      const selection:NewWatchListing[]=[];
+      const preferred=['Grand Seiko','Herbelin','Maurice Lacroix','Seiko','Raymond Weil','Citizen'];
+      for(const brand of [...preferred,...items.map(x=>x.brand)]){
+        if(selection.length===3)break;
+        const watch=items.find(x=>x.brand===brand && x.stockImage);
+        if(watch&&!selection.includes(watch))selection.push(watch);
+      }
+      setFresh(selection);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[]);
+  const title=feature?.titleBoutique||feature?.titleRaw||'';
+  return <div className="boutique">
+    <section className={'boutique-lead'+(loaded&&(!feature||failed)?' lead-simple':'')}>
+      <div className="lead-copy">
+        <p className="eyebrow">Modern Vintage Watches</p>
+        <h1>A watch worth<br/><em>looking closer at.</em></h1>
+        <p className="lead-intro">Explore pre-owned watches with their original photographs, or browse new models selected by reference.</p>
+        <div className="lead-links"><Link className="shop-button" to="/pre-owned">Explore pre-owned</Link>
+          <Link className="shop-button shop-outline" to="/new">Discover new watches</Link></div>
+      </div>
+      {feature&&!failed?<Link className="lead-portrait" to={'/item/'+feature.id}>
+        <WatchPhoto photo={storefrontPhotos(feature)[0]} alt={title} eager onReady={ok=>{if(!ok)setFailed(true)}}/>
+        <span>{title} <span aria-hidden="true">↗</span></span>
+      </Link>:!loaded&&<div aria-hidden="true" className="lead-portrait"/>}
+    </section>
+    {fresh.length>0&&<section className="home-selection">
+      <div><h2>From the new collection</h2><Link className="journal-link" to="/new">View all new watches →</Link></div>
+      <ul>{fresh.map(w=><li key={newPath(w)}><Link to={newPath(w)}>
+        <img loading="lazy" src={w.stockImage} alt={w.brand+' '+w.model} referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true}}/>
+        <span className="eyebrow">{w.brand}</span><h3>{w.model}</h3>
+        <small>Ref. {w.reference} · Stock photograph</small>
+      </Link></li>)}</ul>
+    </section>}
+    <section className="home-notes">
+      <div><p className="eyebrow">Our approach</p><h2>What the photograph tells you</h2></div>
+      <div><p>Look at the edges of the case, the finish on the bracelet and the surface of the dial. These details matter when choosing a pre-owned watch. Each studio cover can be compared with the seller’s original photograph.</p>
+      <p>We source watches after an order. We explain how availability, inspection and delivery work before you commit.</p>
+      <Link className="journal-link" to="/ordering">How ordering works →</Link></div>
+    </section>
+  </div>;
+}
