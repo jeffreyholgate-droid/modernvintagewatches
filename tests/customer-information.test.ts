@@ -5,6 +5,7 @@ import {MemoryRouter} from 'react-router-dom';
 import {renderToStaticMarkup} from 'react-dom/server';
 import Ordering, {supportEmail} from '../pages/Ordering.js';
 import SellerFooter from '../pages/SellerFooter.js';
+import {cancellationNotice,cancellationPreview,printCancellationCopy} from '../pages/CancellationCopy.js';
 import {checkBusinessProfile, type BusinessProfile} from '../lib/business-profile.js';
 import {NewCollectionContext} from '../lib/new-collection.js';
 import {spawnSync} from 'node:child_process';
@@ -137,4 +138,68 @@ test('release check exits nonzero and identifies only field names for missing or
   const passed=run(fixture);
   assert.equal(passed.status,0);
   assert.doesNotMatch(passed.stderr+passed.stdout,/fixture|Sample Town/i);
+});
+
+function downloadedCopy(profile:BusinessProfile){
+  const html=screen('/ordering?topic=returns&seller=intruder&email=intruder&order=intruder',false,profile);
+  assert.match(html,/For testing only/);
+  assert.match(html,/download="MVW-sample-cancellation-form.txt"/);
+  assert.match(html,/Print sample/);
+  assert.doesNotMatch(html,/intruder|<form|<input|<textarea|contenteditable|type="submit"/i);
+  const match=html.match(/href="data:text\/plain;charset=utf-8,([^"]+)"/);
+  assert.ok(match);
+  const copy=decodeURIComponent(match[1].replaceAll('&#x27;',"'"));
+  assert.equal(copy,cancellationPreview(profile));
+  assert.match(copy,/FOR TESTING ONLY/);
+  assert.match(copy,/Do not send/);
+  return copy;
+}
+
+test('incomplete profile only offers a clearly labelled cancellation rehearsal without a recipient',()=>{
+  for(const profile of [checkBusinessProfile({}),checkBusinessProfile({...fixture,VITE_MVW_SELLER_NAME:''})]){
+    assert.equal(cancellationNotice(profile),null);
+    assert.doesNotMatch(screen('/ordering?topic=returns',false,profile),/mailto:/);
+    const copy=downloadedCopy(profile);
+    assert.match(copy,/contact details are unavailable/);
+    assert.doesNotMatch(copy,/Fixture|intruder|@/i);
+  }
+});
+
+test('cancellation notice uses the complete public business contact, separate from physical returns and privacy',()=>{
+  const profile=checkBusinessProfile({...fixture,VITE_MVW_PRIVACY_EMAIL:'privacy@fixture-shop.uk'});
+  const notice=cancellationNotice(profile);
+  assert.ok(notice);
+  for(const value of [fixture.VITE_MVW_SELLER_NAME,fixture.VITE_MVW_BUSINESS_ADDRESS,fixture.VITE_MVW_SUPPORT_EMAIL,
+    'cancel the contract','Watch description','Date ordered or date received','Full name','Postal address',
+    'signature(s) for paper copies only','Date of this notice']) assert.ok(notice.includes(value),value);
+  assert.doesNotMatch(notice,/Warehouse|privacy@|intruder|customer id|card details/i);
+  assert.ok(downloadedCopy(profile).endsWith(notice));
+});
+
+test('print copy matches the downloaded sample and removes temporary print layout on completion or failure',()=>{
+  const profile=checkBusinessProfile({});
+  for(const fail of [false,true]){
+    const classes=new Set<string>();
+    let afterprint:(()=>void)|undefined;
+    let sheet:any;
+    let printed='';
+    const browser={
+      document:{
+        createElement:(tag:string)=>({tag,remove(){sheet=null}}),
+        body:{classList:{add:(name:string)=>classes.add(name),remove:(name:string)=>classes.delete(name)},append:(node:any)=>{sheet=node}},
+      },
+      addEventListener(event:string,handler:()=>void){if(event==='afterprint')afterprint=handler},
+      removeEventListener(event:string){if(event==='afterprint')afterprint=undefined},
+      print(){
+        if(sheet.tag==='pre' && sheet.className==='hidden' && classes.has('printing-mvw-cancellation')) printed=sheet.textContent;
+        if(fail) throw new Error('Printing unavailable');
+        afterprint?.();
+      },
+    };
+    assert.equal(printCancellationCopy(profile,browser as unknown as Window),!fail);
+    assert.equal(printed,cancellationPreview(profile));
+    assert.equal(sheet,null);
+    assert.equal(afterprint,undefined);
+    assert.equal(classes.size,0);
+  }
 });

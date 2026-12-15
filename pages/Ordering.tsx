@@ -4,6 +4,7 @@ import {useNewCollection} from '../lib/new-collection.js';
 import {publicBusiness} from '../lib/public-business.js';
 import type {BusinessProfile} from '../lib/business-profile.js';
 import {SellerDetails} from './SellerFooter.js';
+import CancellationCopy from './CancellationCopy.js';
 export {supportEmail} from '../lib/business-profile.js';
 
 const pages = [
@@ -57,10 +58,10 @@ function OrderingGuide({available}:{available:boolean}) {
 
 function ReturnsGuide({profile}:{profile:BusinessProfile}) {
   return <>
-    {profile.support && <section className="space-y-3">
+    {profile.seller && profile.support && <section className="space-y-3">
       <h2 className={heading}>Returns enquiries</h2>
       <p className={body}>Email <Mailbox email={profile.support}/> with any questions. Please do not send a watch during the preview.</p>
-      {profile.seller && <address className={body+' not-italic break-words'}>Returns address · {profile.seller.returns}</address>}
+      <address className={body+' not-italic break-words'}>Returns address · {profile.seller.returns}</address>
     </section>}
     <section className="space-y-3">
       <h2 className={heading}>Changing your mind</h2>
@@ -68,6 +69,7 @@ function ReturnsGuide({profile}:{profile:BusinessProfile}) {
       <p className={body}>Tell the seller clearly that you want to cancel. Keep a copy of your message. You then have another 14 days to send the watch back. Keep proof of postage and make sure the carrier covers watches for their full value.</p>
       <p className={body}>You can inspect a watch as you would in a shop. Wearing it beyond that or altering the bracelet could reduce its value and affect your refund.</p>
     </section>
+    <CancellationCopy profile={profile}/>
     <section className="space-y-3">
       <h2 className={heading}>When to expect a refund</h2>
       <p className={body}>If you cancel the whole order, the refund includes the cost of standard delivery. When you send the watch back, the seller must normally refund you within 14 days of receiving it or receiving proof you sent it, whichever comes first.</p>

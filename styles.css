@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+@media print {
+  body.printing-mvw-cancellation > :not(#mvw-cancellation-sheet) {display:none !important}
+  body.printing-mvw-cancellation {background:white;color:black;margin:0;padding:0}
+  body.printing-mvw-cancellation > #mvw-cancellation-sheet {
+    display:block !important;
+    margin:0;
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+    font:11pt/1.45 monospace;
+  }
+}
+
 .watch-photo-frame {
   background: linear-gradient(to bottom right, var(--mvw-studio-light), var(--mvw-studio-shade));
   border: 1px solid var(--mvw-line);
