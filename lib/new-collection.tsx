@@ -1,0 +1,41 @@
+import React, {createContext, useContext, useEffect, useState} from 'react';
+import type {NewWatchListing} from '../server/retailers/types.js';
+import {useCatalogueRefresh} from './useCatalogueRefresh.js';
+
+type Collection = {
+  items:NewWatchListing[];
+  state:'loading'|'ready'|'error';
+};
+type NewCollection = Collection & {available:boolean; retry:()=>void};
+const pending:Collection={items:[],state:'loading'};
+export const NewCollectionContext=createContext<NewCollection>({...pending,available:false,retry:()=>{}});
+export const useNewCollection=()=>useContext(NewCollectionContext);
+
+// The public API already applies the preview and offer expiry rules. Share one
+// response across the menu, home page, collection and guide, including refreshes.
+export function NewCollectionProvider({load,children}:{
+  load?:(signal:AbortSignal)=>Promise<NewWatchListing[]>;
+  children:React.ReactNode;
+}){
+  const generation=useCatalogueRefresh();
+  const [attempt,setAttempt]=useState(0);
+  const [collection,setCollection]=useState<Collection>(pending);
+  useEffect(()=>{
+    if(!load){setCollection(pending);return;}
+    const controller=new AbortController();
+    const {signal}=controller;
+    load(signal).then(items=>{
+      if(!Array.isArray(items))throw new Error('Invalid collection');
+      if(!signal.aborted)setCollection({items,state:'ready'});
+    }).catch(()=>{if(!signal.aborted)setCollection({items:[],state:'error'});});
+    return ()=>controller.abort();
+  },[load,generation,attempt]);
+  function retry(){
+    setCollection(pending);
+    setAttempt(n=>n+1);
+  }
+  const active=load?collection:pending;
+  return <NewCollectionContext.Provider value={{...active,available:active.items.length>0,retry}}>
+    {children}
+  </NewCollectionContext.Provider>;
+}

@@ -1,7 +1,8 @@
 import {useCatalogueRefresh} from '../lib/useCatalogueRefresh';
 import React, {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {fetchPublicItems, fetchNewWatches} from '../lib/api';
+import {fetchPublicItems} from '../lib/api';
+import {useNewCollection} from '../lib/new-collection';
 import type {AppStateItem} from '../lib/store';
 import type {NewWatchListing} from '../server/retailers/types';
 import {storefrontPhotos} from '../lib/watch-photos';
@@ -13,7 +14,17 @@ import './boutique.css';
 export default function Home(){
   const generation=useCatalogueRefresh();
   const [feature,setFeature]=useState<AppStateItem>();
-  const [fresh,setFresh]=useState<NewWatchListing[]>([]);
+  const {items,available}=useNewCollection();
+  const fresh=React.useMemo(()=>{
+    const selection:NewWatchListing[]=[];
+    const preferred=['Grand Seiko','Herbelin','Maurice Lacroix','Seiko','Raymond Weil','Citizen'];
+    for(const brand of [...preferred,...items.map(x=>x.brand)]){
+      if(selection.length===3)break;
+      const watch=items.find(x=>x.brand===brand && x.stockImage);
+      if(watch&&!selection.includes(watch))selection.push(watch);
+    }
+    return selection;
+  },[items]);
   const [loaded,setLoaded]=useState(false);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
@@ -25,17 +36,6 @@ export default function Home(){
       setFailed(false);
       setFeature(eligible.find(x=>x.titleBoutique?.includes('Santos Galbée'))||eligible[0]);
     }).catch(()=>{if(!controller.signal.aborted)setFeature(undefined)}).finally(()=>{if(!controller.signal.aborted)setLoaded(true)});
-    fetchNewWatches(controller.signal).then(items=>{
-      if(controller.signal.aborted)return;
-      const selection:NewWatchListing[]=[];
-      const preferred=['Grand Seiko','Herbelin','Maurice Lacroix','Seiko','Raymond Weil','Citizen'];
-      for(const brand of [...preferred,...items.map(x=>x.brand)]){
-        if(selection.length===3)break;
-        const watch=items.find(x=>x.brand===brand && x.stockImage);
-        if(watch&&!selection.includes(watch))selection.push(watch);
-      }
-      setFresh(selection);
-    }).catch(()=>{if(!controller.signal.aborted)setFresh([])});
     return ()=>controller.abort();
   },[generation]);
   const title=feature?.titleBoutique||feature?.titleRaw||'';
@@ -44,9 +44,9 @@ export default function Home(){
       <div className="lead-copy">
         <p className="eyebrow">Modern Vintage Watches</p>
         <h1>Watches worth<br/><em>a closer look.</em></h1>
-        <p className="lead-intro">Explore pre-owned watches with their original photographs, or browse new models selected by reference.</p>
+        <p className="lead-intro">Explore pre-owned watches with their original photographs{available?', or browse new models selected by reference':''}.</p>
         <div className="lead-links"><Link className="shop-button" to="/pre-owned">Explore pre-owned</Link>
-          <Link className="shop-button shop-outline" to="/new">Discover new watches</Link></div>
+          {available&&<Link className="shop-button shop-outline" to="/new">Discover new watches</Link>}</div>
       </div>
       {feature&&!failed?<Link className="lead-portrait" to={'/item/'+feature.id}>
         <WatchPhoto photo={storefrontPhotos(feature)[0]} alt={title} eager onReady={ok=>{if(!ok)setFailed(true)}}/>

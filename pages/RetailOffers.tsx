@@ -592,7 +592,7 @@ export default function RetailOffers() {
         {queue.newPreview && <section className="ro-panel" aria-labelledby="ro-new-preview">
           <div className="ro-row">
             <h2 id="ro-new-preview">New watch preview <span>{queue.newPreview.selections.length} selected</span></h2>
-            <Link className="ro-link" to="/new">View New watches</Link>
+            {queue.newPreview.selections.some(s=>s.shown)&&<Link className="ro-link" to="/new">View New watches</Link>}
           </div>
           <p>Choose an offer marked “Meets target” to review its copy. Approved stock photographs appear in the preview. Ordering and publication stay disabled.</p>
           {queue.newPreview.selections.length > 0 && <details open={queue.newPreview.selections.length<=6}>

@@ -18,10 +18,12 @@ const SyncStatus = React.lazy(()=>import('./pages/SyncStatus'));
 import AdminLogin from './pages/AdminLogin';
 import Bag from './pages/Bag';
 import Ordering from './pages/Ordering';
+import SellerFooter from './pages/SellerFooter';
 import Reviews from './pages/Reviews';
 import CheckoutSuccess from './pages/CheckoutSuccess';
 import CheckoutCancel from './pages/CheckoutCancel';
-import { clearToken, hasToken, subscribeAdminAuth } from './lib/api';
+import { clearToken, fetchNewWatches, hasToken, subscribeAdminAuth } from './lib/api';
+import { NewCollectionProvider, useNewCollection } from './lib/new-collection';
 import { CartProvider, useCart } from './lib/cart';
 
 const RequireAdmin: React.FC<{ children: React.ReactElement }> = ({ children }) => {
@@ -124,6 +126,7 @@ function CustomerMenu(){
 
 const PublicNavigation: React.FC = () => {
   const cart = useCart();
+  const {available}=useNewCollection();
   const {pathname,search} = useLocation();
   const topic=pathname==='/ordering'?new URLSearchParams(search).get('topic'):null;
   const preOwned=pathname==='/pre-owned'||pathname.startsWith('/item/');
@@ -131,7 +134,7 @@ const PublicNavigation: React.FC = () => {
   React.useEffect(()=>{
     const title=pathname==='/ordering'? (topic==='privacy'?'Privacy':topic==='help'?'Help':topic==='returns'?'Returns':'How ordering works'):
       pathname==='/reviews'?'Customer reviews':pathname==='/bag'?'Your bag':pathname.startsWith('/checkout')?'Checkout':
-      newWatches?'New watches':preOwned?'Pre-owned watches':'New and pre-owned watches';
+      newWatches?'New watches':preOwned?'Pre-owned watches':'Watch collection';
     document.title=title+' | Modern Vintage Watches';
     window.scrollTo(0,0);
   },[pathname,preOwned,newWatches,topic]);
@@ -144,7 +147,7 @@ const PublicNavigation: React.FC = () => {
             <span className="shop-name">Modern Vintage Watches</span><span className="shop-initials">MVW</span>
           </Link>
           <Link to="/pre-owned" className="shop-section" aria-current={preOwned?'page':undefined}>Pre-owned</Link>
-          <Link to="/new" className="shop-section" aria-current={newWatches?'page':undefined}>New</Link>
+          {available&&<Link to="/new" className="shop-section" aria-current={newWatches?'page':undefined}>New</Link>}
           <Link to="/ordering" className="shop-section shop-extra">How ordering works</Link>
           <Link to="/reviews" className="shop-section shop-extra">Reviews</Link>
         </div>
@@ -169,8 +172,10 @@ function AdminLoginRoute() {
 }
 
 const App: React.FC = () => {
+  const isAdmin=useLocation().pathname.startsWith('/admin');
   return (
     <CartProvider>
+      <NewCollectionProvider load={isAdmin?undefined:fetchNewWatches}>
       <div className="min-h-screen flex flex-col font-sans bg-page text-black">
         <a className="skip-main" href="#main-content" onClick={event=>{event.preventDefault();document.getElementById('main-content')?.focus()}}>Skip to content</a>
         <Navigation />
@@ -207,7 +212,16 @@ const App: React.FC = () => {
           </Routes>
           </React.Suspense>
         </main>
-        <footer className="shop-footer">
+        <ShopFooter />
+      </div>
+      </NewCollectionProvider>
+    </CartProvider>
+  );
+};
+
+function ShopFooter(){
+  const {available}=useNewCollection();
+  return <footer className="shop-footer">
           <div>
             <div><Link to="/" className="boutique-name">Modern Vintage Watches</Link>
               <small>© {new Date().getFullYear()} Modern Vintage Watches</small>
@@ -215,7 +229,7 @@ const App: React.FC = () => {
             </div>
             <div><p className="eyebrow">Collections</p>
               <Link to="/pre-owned">Pre-owned watches</Link>
-              <Link to="/new">New watches</Link>
+              {available&&<Link to="/new">New watches</Link>}
               <Link to="/reviews">Customer reviews</Link>
             </div>
             <div><p className="eyebrow">Client care</p>
@@ -225,10 +239,8 @@ const App: React.FC = () => {
               <Link to="/ordering?topic=privacy">Privacy</Link>
             </div>
           </div>
-        </footer>
-      </div>
-    </CartProvider>
-  );
-};
+          <SellerFooter/>
+        </footer>;
+}
 
 export default App;

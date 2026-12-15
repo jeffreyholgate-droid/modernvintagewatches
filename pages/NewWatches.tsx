@@ -1,11 +1,10 @@
-import {useCatalogueRefresh} from '../lib/useCatalogueRefresh';
 import React, {useEffect, useState} from 'react';
 import {Link,useParams,useLocation} from 'react-router-dom';
-import {matchingModel,newPath} from '../lib/new-links';
-import {fetchNewWatches} from '../lib/api';
-import {formatPence} from '../lib/cart-pricing';
-import type { NewWatchListing } from '../server/retailers/types';
-import { CollectionHeader, EmptyCollection, useCollectionFilter } from './CollectionHeader';
+import {matchingModel,newPath} from '../lib/new-links.js';
+import {useNewCollection} from '../lib/new-collection.js';
+import {formatPence} from '../lib/cart-pricing.js';
+import type { NewWatchListing } from '../server/retailers/types.js';
+import { CollectionHeader, EmptyCollection, useCollectionFilter } from './CollectionHeader.js';
 
 const searchable=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
 
@@ -35,30 +34,26 @@ function StockView({item,priority}:{item:NewWatchListing; priority:boolean}){
 
 export default function NewWatches(){
   const filters=useCollectionFilter();
-  const generation=useCatalogueRefresh();
-  const [items,setItems]=useState<NewWatchListing[]>([]);
-  const [state,setState]=useState<'loading'|'error'|'ready'>('loading');
-  const [attempt,setAttempt]=useState(0);
-
-  useEffect(()=>{
-    const controller=new AbortController();
-    setState(current=>current==='ready'?'ready':'loading');
-    fetchNewWatches(controller.signal).then(watches=>{
-      if(!controller.signal.aborted){setItems(watches);setState('ready');}
-    }).catch(()=>{if(!controller.signal.aborted)setState('error');});
-    return ()=>controller.abort();
-  },[attempt,generation]);
+  const {items,state,available,retry}=useNewCollection();
 
   const {brand,code}=useParams();
   const location=useLocation();
   const from=typeof location.state?.collectionSearch==='string'&&location.state.collectionSearch.startsWith('?')?location.state.collectionSearch:'';
   const selected=matchingModel<NewWatchListing>(items,brand,code);
-  useEffect(()=>{if(selected)document.title=selected.brand+' '+selected.reference+' | Modern Vintage Watches'},[selected]);
+  useEffect(()=>{
+    const title=selected?selected.brand+' '+selected.reference:state==='ready'&&!available?'Collection unavailable':'New watches';
+    document.title=title+' | Modern Vintage Watches';
+  },[selected,state,available]);
+  if(!available)return <section className="reference-detail">
+    <Link to="/pre-owned" className="journal-link">← Explore pre-owned watches</Link>
+    {state==='loading'?<p role="status" className="py-12">Loading watches…</p>:
+      state==='error'?<div role="alert" className="py-12"><p>We couldn’t check this collection.</p>
+        <button type="button" className="mt-5 underline" onClick={retry}>Try again</button></div>:
+      <h1 className="py-12">{brand&&code?'This reference is unavailable':'This collection is currently unavailable'}</h1>}
+  </section>;
   if(brand&&code) return <section className="reference-detail">
     <Link to={'/new'+from} className="journal-link">← New watches</Link>
-    {state==='loading'?<p role="status" className="py-12">Loading watch…</p>:
-     state==='error'?<div role="alert" className="py-12"><p>We couldn’t check this watch.</p><button type="button" className="mt-5 underline" onClick={()=>setAttempt(n=>n+1)}>Try again</button></div>:
-     !selected?<div className="py-12"><h1>This reference is unavailable</h1><p>We’ve taken it out of the selection while pricing or availability needs checking.</p></div>:
+    {!selected?<div className="py-12"><h1>This reference is unavailable</h1><p>We’ve taken it out of the selection while pricing or availability needs checking.</p></div>:
      <div className="reference-body">
         <div key={selected.stockImage}>{selected.stockImage?<StockView item={selected} priority/>:<p>Photograph unavailable</p>}</div>
         <div><p className="eyebrow">{selected.brand}</p><h1>{selected.model}</h1>
@@ -87,12 +82,7 @@ export default function NewWatches(){
   return <div className="bg-page pt-24">
     <CollectionHeader isNew filters={filters} count={rows.length} ready={state==='ready'} brands={brands}/>
     <section aria-label="New watch selection" className="max-w-7xl mx-auto px-6 pb-16">
-      {state==='loading'?<p role="status" className="text-muted py-24">Loading watches…</p>
-       :state==='error'?<div className="py-24" role="alert">
-          <p className="text-muted">We couldn’t load the new watches.</p>
-          <button className="mt-4 underline" onClick={()=>setAttempt(v=>v+1)}>Try again</button>
-        </div>
-       :!rows.length?<EmptyCollection isNew hasWatches={!!items.length} clear={filters.clearSearch}/>
+      {!rows.length?<EmptyCollection isNew hasWatches clear={filters.clearSearch}/>
        :<>
         <div className="new-index">
           <div className="new-caption"><span>Collection preview{rows.some(item=>item.stockImage)?' · Stock photographs':''}</span><span>Unavailable to order</span></div>
