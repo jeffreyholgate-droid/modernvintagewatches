@@ -57,6 +57,29 @@ export function readRules(body:string) {
   return {delay:Math.max(350,...active.map(g=>g.delay)), allowed:(path:string)=>rules.find(r=>r.pattern.test(path))?.allow ?? true};
 }
 
+// Beaverbrooks returns a larger-than-default set of response headers.
+// Make one direct HTTPS request with a bounded header size for this host only.
+// No automatic redirects, cookies, compressed responses or reusable agent.
+async function readBeaverbrooks(url:string,init:RequestInit) {
+  if(new URL(url).origin!=='https://www.beaverbrooks.co.uk') return fail('RETAIL_PATH');
+  const {get}=await import('node:https');
+  const {Readable}=await import('node:stream');
+  return new Promise<Response>((resolve,reject)=>{
+    const req=get(url,{headers:{...Object.fromEntries(new Headers(init.headers).entries()),'accept-encoding':'identity'},maxHeaderSize:65536,
+      agent:false,signal:init.signal??undefined},res=>{
+        const status=res.statusCode||500;
+        if(status!==200||res.headers['content-encoding']&&res.headers['content-encoding']!=='identity'){
+          res.destroy();
+          resolve(new Response(null,{status:status===200?502:status})); return;
+        }
+        const headers=new Headers();
+        for(const h of ['content-type','content-length']) if(res.headers[h])headers.set(h,String(res.headers[h]));
+        resolve(new Response(Readable.toWeb(res) as ReadableStream<Uint8Array>,{status,headers}));
+      });
+    req.on('error',reject);
+  });
+}
+
 // Only requests built by the server's individual adapters are permitted. Never
 // follow a product link to a second host or supply cookies or admin credentials.
 export function retailerReader(id:string, request=fetch):RetailRead {
@@ -70,13 +93,19 @@ export function retailerReader(id:string, request=fetch):RetailRead {
   async function load(url:string,robots=false) {
     const remaining = deadline-Date.now();
     if (remaining<=0) return fail('RETAIL_LIMIT');
-    const response=await request(url,{redirect:'error',signal:AbortSignal.timeout(Math.min(8500,remaining)),
+    const fetchPage=id==='beaverbrooks'&&request===globalThis.fetch?readBeaverbrooks:request;
+    const response=await fetchPage(url,{redirect:'error',signal:AbortSignal.timeout(Math.min(8500,remaining)),
       headers:{'user-agent':userAgent,'accept-language':'en-GB,en;q=0.9',accept:robots?'text/plain':'text/html,application/json,application/xhtml+xml'}});
     if (robots && response.status===404) return 'User-agent: *\nAllow: /';
     if (response.status===403||response.status===429) return fail('RETAIL_DENIED');
     const type=response.headers.get('content-type')?.toLowerCase()||'';
     const asset = id==='cw-sellors' && /^\/cdn\/shop\/t\/\d+\/assets\/scripts-main\.min\.js\?v=\d+$/.test(url.slice(origin.length))
       && /^(?:text|application)\/javascript\b/.test(type);
+    if(robots && id==='beaverbrooks'&&!type){
+      const body=await boundedText(response,510000);
+      if(!/^\s*user-agent\s*:/im.test(body)||/[<>\u0000]/.test(body)) return fail('RETAIL_ROBOTS');
+      return body;
+    }
     if (robots ? !type.startsWith('text/plain') : !asset && !/^(text\/html|application\/(json|xhtml\+xml))/.test(type)) return fail('RETAIL_RESPONSE');
     return boundedText(response,robots?510000:id==='watcho'?5500000:4000000);
   }

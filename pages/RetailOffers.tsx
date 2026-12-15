@@ -86,7 +86,50 @@ function FindSale({ source }: { source: Source }) {
   </a>;
 }
 
-function OfferEditor({ mode, onClose, onSave, retailers }: {
+type Lead = NonNullable<Source['candidates']>[number] & {retailer:string};
+
+function ResearchList({sources,busy,open}:{sources:Source[];busy:boolean;open:(row:Lead)=>void}){
+  const [filter,setFilter]=useState('');
+  const options=sources.filter(s=>!!s.candidates?.length);
+  const rows=options.flatMap(s=>(s.candidates??[]).map(c=>({...c,retailer:s.name,id:s.id})))
+    .sort((a,b)=>a.pricePence/a.previousPence-b.pricePence/b.previousPence);
+  const visible=rows.filter(row=>!filter||row.id===filter);
+  if(!rows.length)return null;
+  return <section className="ro-panel">
+    <details className="ro-research">
+      <summary>Price drops to verify · {rows.length} watches from {options.length} retailers</summary>
+      <p>These prices are lower than a previous selling price. We need an explicit UK RRP, the exact reference, new condition and current stock before adding a watch to the offers below.</p>
+      <label>Review retailer <select value={filter} onChange={e=>setFilter(e.target.value)}>
+        <option value="">All retailers</option>
+        {options.map(s=><option key={s.id} value={s.id}>{s.name} ({s.candidates?.length})</option>)}
+      </select></label>
+      <p role="status">{visible.length} for review · excluded from verified offers and the shop</p>
+      <div className="ro-scroll" tabIndex={0}>
+        <table><thead><tr><th>Watch</th><th>Retailer</th><th>Current</th><th>Previous</th><th>Review</th></tr></thead>
+        <tbody>{visible.map(r=><tr key={r.url}>
+          <td><a className="ro-link" target="_blank" rel="noreferrer noopener" href={r.url}>{r.title} ↗︎</a>
+          {r.reference && <small>{r.reference}</small>}</td><td>{r.retailer}</td>
+          <td>{formatPence(r.pricePence)}</td><td>{formatPence(r.previousPence)}</td>
+          <td><button className="ro-button" type="button" disabled={busy} onClick={()=>open(r)}>Check RRP</button></td>
+        </tr>)}</tbody></table>
+      </div>
+      {!visible.length&&<button className="ro-link" type="button" onClick={()=>setFilter('')}>Clear retailer filter</button>}
+    </details>
+  </section>
+}
+
+function coverage(s:Source){
+  if(!isConnected(s))return 'Import only';
+  if(!s.checkedAt)return 'Awaiting check';
+  if(Date.now()-Date.parse(s.checkedAt)>=86400000)return 'Overdue';
+  if(s.accepted)return 'Offers found';
+  if(s.candidates?.length)return 'Check RRP';
+  if(!s.checked&&!s.complete)return 'Needs attention';
+  return 'No eligible offers';
+}
+
+function OfferEditor({ mode, onClose, onSave, retailers, seed }: {
+  seed?:Lead;
   mode: Editor;
   onClose: () => void;
   onSave: (result: RetailQueue) => void;
@@ -95,7 +138,7 @@ function OfferEditor({ mode, onClose, onSave, retailers }: {
   const ref = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [sale, setSale] = useState('');
+  const [sale, setSale] = useState(seed?(seed.pricePence/100).toFixed(2):'');
   const [rrp, setRRP] = useState('');
   const pricePence = pence(sale);
   const rrpPence = pence(rrp);
@@ -159,12 +202,12 @@ function OfferEditor({ mode, onClose, onSave, retailers }: {
           <label>Offers CSV<input type="file" name="file" accept=".csv,text/csv" required /></label>
         </> : <>
           <div className="ro-pair">
-            <label>Retailer<input name="retailer" list="ro-retailers" required minLength={2} maxLength={80} /></label>
+            <label>Retailer<input name="retailer" defaultValue={seed?.retailer} list="ro-retailers" required minLength={2} maxLength={80} /></label>
             <datalist id="ro-retailers">{retailers.map(name => <option key={name} value={name} />)}</datalist>
-            <label>Reference (optional)<input name="reference" maxLength={100} /></label>
+            <label>Reference (optional)<input name="reference" defaultValue={seed?.reference} maxLength={100} /></label>
           </div>
-          <label>Product URL<input type="url" name="url" required maxLength={2048} placeholder="https://" /></label>
-          <label>Watch title<input name="title" required minLength={3} maxLength={200} /></label>
+          <label>Product URL<input type="url" name="url" defaultValue={seed?.url} required maxLength={2048} placeholder="https://" /></label>
+          <label>Watch title<input name="title" defaultValue={seed?.title} required minLength={3} maxLength={200} /></label>
           <div className="ro-pair">
             <label>Sale price (£)<input required inputMode="decimal" value={sale} name="price" onChange={e => setSale(e.target.value)} /></label>
             <label>RRP (£)<input required inputMode="decimal" value={rrp} name="rrp" onChange={e => setRRP(e.target.value)} /></label>
@@ -385,18 +428,22 @@ export default function RetailOffers() {
   const [sourceId, setSourceId] = useState('');
   const [busy, setBusy] = useState<'load' | 'scan' | 'batch' | null>('load');
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [lead,setLead]=useState<Lead>();
   const [previewAction, setPreviewAction] = useState<PreviewAction | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const sources = queue?.sources ?? [];
   const connected = sources.filter(isConnected);
+  const merchants=sources.filter(s=>s.id!=='manual'&&s.id!=='approved');
+  const checked=merchants.filter(s=>s.checkedAt&&s.checked&&Date.now()-Date.parse(s.checkedAt)<86400000);
+  const needingHelp=merchants.filter(s=>['Needs attention','Overdue','Import only'].includes(coverage(s)));
   const source = sources.find(s => s.id === sourceId) ?? connected[0] ?? sources[0];
   const requestId = useRef(0);
   const lastAutoAttempt = useRef(0);
   const stopBatch = useRef(false);
 
   function showResults(result: RetailQueue, action: 'load' | 'scan' | Editor) {
-    setQueue(result); setError(''); setEditor(null);
+    setQueue(result); setError(''); setEditor(null); setLead(undefined);
     const scanned = result.sources.find(s => s.id === source?.id);
     const counts = result.summary;
     if (action === 'scan') {
@@ -408,7 +455,8 @@ export default function RetailOffers() {
   }
 
   async function scanAll(automatic=false) {
-    const pending = automatic ? connected.filter(s=>checkDue(s.checkedAt)) : connected;
+    const pending = (automatic ? connected.filter(s=>checkDue(s.checkedAt)) : [...connected])
+      .sort((a,b)=>Number(b.id==='manual')-Number(a.id==='manual'));
     if (busy || !pending.length) return;
     stopBatch.current=false;
     lastAutoAttempt.current=Date.now();
@@ -436,7 +484,7 @@ export default function RetailOffers() {
       }
       if (id !== requestId.current) return;
       const messages = [`${checked} checked · ${accepted} accepted across ${pending.length} connected sources.`];
-      if (incomplete.length) messages.push(`Partial coverage for ${incomplete.join(', ')}. See Source coverage for details.`);
+      if (incomplete.length) messages.push(`Limited coverage on ${incomplete.length} checks. See Source coverage for details.`);
       setNotice(messages.join(' '));
       if (failures.length) setError(`Could not confirm results for ${failures.join(', ')}. Reload the queue before retrying.`);
     } finally {
@@ -518,15 +566,15 @@ export default function RetailOffers() {
             </div>
             {(!notice && (source.issue || source.complete === false)) || !isConnected(source)
               ? <p className="ro-note">{sourceStatus(source)}</p> : null}
-            <p>Connected sources refresh automatically when this page is open and the last check was at least 12 hours ago.</p>
+            <p>This page checks overdue sources every 15 minutes while open. Scans are due every 12 hours. Offers expire after 24 hours.</p>
             <details>
-              <summary>Source coverage · {connected.length} configured · {sources.length - connected.length} need a feed</summary>
+              <summary>Source coverage · {checked.length} of {merchants.length} retailers returned products · {needingHelp.length} need attention</summary>
               <p>Use each search link to find other sale pages. Check the RRP and stock on the product page before importing a result.</p>
               <div className="ro-scroll"><table>
                 <thead><tr><th>Retailer</th><th>Method</th><th>Last check</th><th>Results</th><th>Search</th></tr></thead>
                 <tbody>{sources.map(s => <tr key={s.id}><td><RetailLink source={s} /></td><td>{modes[s.mode ?? 'import']}
                   {s.programme && <small><a className="ro-link" href={s.programme} target="_blank" rel="noopener noreferrer">Partner programme ↗︎</a></small>}</td>
-                  <td>{checkedAt(s.checkedAt)}</td><td>{sourceStatus(s)}</td><td><FindSale source={s} /></td></tr>)}</tbody>
+                  <td>{checkedAt(s.checkedAt)}</td><td><strong>{coverage(s)}</strong><small>{sourceStatus(s)}</small>{isConnected(s)&&s.setup&&<small>{s.setup}</small>}</td><td><FindSale source={s} /></td></tr>)}</tbody>
               </table></div>
             </details>
           </> : <p>No connected sources yet. Use Import CSV or Add an offer to review a UK retailer.</p>}
@@ -538,7 +586,7 @@ export default function RetailOffers() {
             <h2 id="ro-new-preview">New watch preview <span>{queue.newPreview.selections.length} selected</span></h2>
             <Link className="ro-link" to="/new">View New watches</Link>
           </div>
-          <p>Choose an offer marked “Meets target” to preview its text. Photos, orders and publication stay disabled.</p>
+          <p>Choose an offer marked “Meets target” to review its copy. Approved stock photographs appear in the preview. Ordering and publication stay disabled.</p>
           {queue.newPreview.selections.length > 0 && <details open={queue.newPreview.selections.length<=6}>
             <summary className="ro-link">Review selection · {queue.newPreview.selections.filter(s=>s.shown).length} visible · {queue.newPreview.selections.filter(s=>!s.shown).length} hidden</summary>
             <p>Choose “Selected product pages” to recheck supported models from F.Hinds, Chapelle, WATCHO, Rubicon, Francis &amp; Gaye and Watches of Switzerland. Other imports need a fresh manual check within 24 hours.</p>
@@ -563,6 +611,7 @@ export default function RetailOffers() {
             })}
           </ul></details>}
         </section>}
+        <ResearchList sources={sources} busy={!!busy} open={r=>{setLead(r);setEditor('manual')}} />
         <OfferTable offers={queue.offers} preview={queue.newPreview} busy={!!busy}
           onSelect={offer => setPreviewAction({ kind: 'select', offer })} />
       </>}
@@ -572,7 +621,7 @@ export default function RetailOffers() {
           setQueue(result); setPreviewAction(null); setError('');
           setNotice(previewAction.kind === 'select' ? 'New watch preview saved.' : 'Watch removed from preview.');
         }} />}
-      {editor && <OfferEditor mode={editor} retailers={sources.map(s => s.name)} onClose={() => setEditor(null)}
+      {editor && <OfferEditor mode={editor} seed={lead} retailers={sources.map(s => s.name)} onClose={() => {setEditor(null);setLead(undefined)}}
         onSave={result => showResults(result, editor)} />}
     </div>
   </div>;

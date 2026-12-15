@@ -11,7 +11,8 @@ export type RetailEntry = {
   condition: 'new';
 };
 export type RetailOffer = RetailEntry & { checkedAt: string };
-export type RetailScan = { offers: RetailOffer[]; complete: boolean; issue?: string; checked: number };
+export type RetailCandidate = { title:string; url:string; pricePence:number; previousPence:number; reference?:string };
+export type RetailScan = { candidates?:RetailCandidate[]; offers: RetailOffer[]; complete: boolean; issue?: string; checked: number };
 export type NewWatchCopy = {brand:string; model:string; reference:string; note:string};
 export type NewWatchListing = NewWatchCopy & { estimatePence:number; stockImage?:string };
 export type NewWatchReview = {
@@ -24,5 +25,5 @@ export type RetailQueue = {
   offers: Array<RetailOffer & {
     id: string; channel: string; retailPricePence: number | null; passesMargin: boolean; stale: boolean; priority: boolean;
   }>;
-  sources: Array<{ id: string; name: string; url?: string; mode?: 'scan' | 'feed' | 'import'; checkedAt?: string; complete?: boolean; issue?: string; checked?: number; accepted?: number; priority?: number; setup?: string; programme?: string }>;
+  sources: Array<{ id: string; name: string; url?: string; mode?: 'scan' | 'feed' | 'import'; checkedAt?: string; complete?: boolean; issue?: string; checked?: number; accepted?: number; priority?: number; candidates?: RetailCandidate[]; setup?: string; programme?: string }>;
 };

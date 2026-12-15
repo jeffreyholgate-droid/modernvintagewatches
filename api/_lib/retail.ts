@@ -5,6 +5,7 @@ import { creamShopPreview } from './studio/preview-collection.js';
 import { newWatchRelease, setNewPreview } from './new-watches.js';
 import { json, readJson } from './respond.js';
 import { pricingForItem } from './pricing.js';
+import { additionalRetailers, additionalScan, reviewCandidates } from '../../server/retailers/discovery.js';
 import { directory } from '../../server/retailers/directory.js';
 import { checkDue, cleanOffer, priorityDiscount, priorityOrder, productLink, qualifyingDiscount, readRetailCSV } from '../../server/retailers/policy.js';
 import { merchantFeeds, sourceAccess } from '../../server/retailers/merchant-feeds.js';
@@ -42,6 +43,8 @@ function connected() {
       }
     });
   }
+  // The protected preview opts into the additional trial catalogues.
+  if(creamShopPreview()) for(const id of additionalRetailers) entries.set(id,()=>additionalScan(id));
   if (process.env.BEAVERBROOKS_FEED_JSON) entries.set('beaverbrooks', scanBeaverbrooks);
   if (process.env.MVW_RETAIL_FEED_JSON) entries.set('approved', scanApprovedFeed);
   const feeds=merchantFeeds();
@@ -82,8 +85,12 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
   const {entries:scanners,feeds} = connected();
   const sources: RetailQueue['sources'] = directory.map(source => {
     const feed=feeds.get(source.id);
-    if(scanners.has(source.id)) return {...source, mode:source.id==='beaverbrooks'||(feed && 'run' in feed)?'feed':'scan'};
     const access=sourceAccess(source.id);
+    if(scanners.has(source.id)){
+      const authorized=(source.id==='beaverbrooks'&&!!process.env.BEAVERBROOKS_FEED_JSON)||(feed&&'run' in feed);
+      return {...source,mode:authorized?'feed':'scan',programme:access.programme,
+        ...(feed&&'problem' in feed?{setup:feed.problem}:{})};
+    }
     return {...source,mode:'import',...access,setup:feed && 'problem' in feed?feed.problem:access.setup};
   });
   if (scanners.has('approved') || book.has('approved'))
@@ -91,7 +98,9 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
   for (const source of sources) {
     const latest = book.get(source.id);
     if (latest) Object.assign(source, { checkedAt: latest.checkedAt, checked: latest.checked, accepted: latest.accepted,
-      issue: latest.issue, complete: latest.complete });
+      issue: latest.issue, complete: latest.complete,
+      ...(latest.candidates?.length && Date.now()-Date.parse(latest.checkedAt)<expiry
+          && {candidates:reviewCandidates(source.id,latest.candidates)}) });
   }
   const byLink = new Map<string, RetailQueue['offers'][number]>();
   for (const [channel, snapshot] of book) {
@@ -101,7 +110,16 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
       if (!offer || !qualifyingDiscount(offer.pricePence,offer.rrpPence)) continue;
       const id = linkId(offer.url);
       const prior = byLink.get(id);
-      if (prior && prior.checkedAt >= offer.checkedAt) continue;
+      // A matching catalogue observation cannot replace the reviewed seller
+      // copy or reset its approval timestamp. Changed evidence still wins.
+      const same=prior && prior.reference && offer.reference &&
+        prior.retailer===offer.retailer && prior.reference===offer.reference &&
+        prior.pricePence===offer.pricePence && prior.rrpPence===offer.rrpPence &&
+        !prior.rrpConflict && !offer.rrpConflict;
+      if (same && prior.channel==='manual' && !prior.stale) continue;
+      const keepManual=same && channel==='manual' && !missing.has(id) &&
+        Date.now()-Date.parse(offer.checkedAt)<expiry;
+      if (prior && !keepManual && prior.checkedAt >= offer.checkedAt) continue;
       const stale = (channel==='manual' ? missing.has(id) : !scanners.has(channel)) ||
         (!snapshot.complete && (snapshot.unconfirmed ? missing.has(id) : offer.checkedAt < snapshot.checkedAt)) ||
         Date.now()-Date.parse(offer.checkedAt)>=expiry;
@@ -115,6 +133,8 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
     }
   }
   const offers=[...byLink.values()].sort(priorityOrder);
+  for(const source of sources) if(source.candidates)
+    source.candidates=source.candidates.filter(c=>!byLink.has(linkId(c.url))||byLink.get(linkId(c.url))?.stale);
   if(creamShopPreview() && offers.some(o=>o.channel==='manual' && checkPartner(o))) {
     sources.push({id:'manual',name:'Selected product pages',mode:'scan',...book.get('manual')?.productCheck});
   }
