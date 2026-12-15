@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cartTotalPence, publicPrice, quotedCartLine, reconcileCart, removeVerifiedPaidItems, restoreCart, serializeCart } from '../lib/cart-pricing.js';
+import { canTestCheckout, cartTotalPence, publicPrice, quotedCartLine, reconcileCart, removeVerifiedPaidItems, restoreCart, serializeCart } from '../lib/cart-pricing.js';
 import { checkoutAttemptKey, checkoutNeedsPriceRefresh, hasCheckoutAttempt, recentCheckout, requestCheckout, resumeExistingCheckout, type CheckoutAttemptStorage } from '../lib/checkout.js';
 
 function item(id='watch-a',amount=125500) {
@@ -56,6 +56,44 @@ test('basket shows the released cover, never saves signed URLs and clears held o
     assert.equal(updated.lines[0].imageUrl, undefined);
     assert.equal(updated.lines[0].pricingStatus, 'unavailable');
   }
+});
+
+test('only an explicitly enabled draft with the displayed portrait bound to the source can enter test checkout', () => {
+  const watch = item();
+  const draft = { ...watch, publishStatus: 'DRAFT', previewCheckout: true };
+  const portrait = { sourceUrl: watch.imageUrls[0], imageUrl: 'https://example.invalid/portrait?token=private' };
+  assert.equal(canTestCheckout(watch), true);
+  for (const cover of [{ creamCover: portrait }, { espressoCover: portrait }]) {
+    const listing = { ...draft, ...cover };
+    assert.equal(canTestCheckout(listing), true);
+    assert.equal(quotedCartLine(listing)?.imageUrl, portrait.imageUrl);
+    assert.equal(quotedCartLine({ ...listing, pricing: null }), null);
+    for (const change of [
+      { previewCheckout: undefined }, { previewCheckout: false }, { previewCheckout: 'true' },
+      { publishStatus: 'UNPUBLISHED' }, { status: 'RESERVED' }, { photoSelection: { decision: 'hold' } },
+      { imageUrls: [] }, { imageUrls: ['https://example.com/unrelated.jpg'] },
+    ]) {
+      assert.equal(quotedCartLine({ ...listing, ...change }), null);
+    }
+  }
+  assert.equal(quotedCartLine(draft), null);
+  assert.equal(quotedCartLine({ ...draft, creamCover: { ...portrait, imageUrl: '' } }), null);
+  assert.equal(quotedCartLine({ ...draft, creamCover: portrait,
+    espressoCover: { ...portrait, sourceUrl: 'https://example.com/different.jpg' } }), null);
+});
+
+test('a saved bag cannot retain a withdrawn draft checkout permission or cover', () => {
+  const watch = item();
+  const draft = { ...watch, publishStatus: 'DRAFT', previewCheckout: true,
+    espressoCover: { sourceUrl: watch.imageUrls[0], imageUrl: 'https://example.invalid/portrait?token=private' } };
+  const saved = JSON.parse(serializeCart([quotedCartLine(draft)!]));
+  assert.deepEqual(saved.lines, [{ id: watch.id, title: watch.titleBoutique }]);
+  const restored = restoreCart(saved);
+  assert.equal(cartTotalPence(restored), null);
+  assert.equal(reconcileCart(restored, new Map([[watch.id, draft]])).ready, true);
+  const withdrawn = reconcileCart(restored, new Map([[watch.id, { ...draft, previewCheckout: false }]]));
+  assert.equal(withdrawn.ready, false);
+  assert.equal(withdrawn.lines[0].imageUrl, undefined);
 });
 
 test('fresh server repricing signals review before checkout and all arithmetic stays in pence',()=>{

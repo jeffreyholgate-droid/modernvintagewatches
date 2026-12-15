@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import type { AppStateItem } from '../lib/store';
 import { fetchPublicItems } from '../lib/api';
 import { Category, PublishState } from '../types';
-import { formatPence, publicPrice } from '../lib/cart-pricing';
+import { canTestCheckout, formatPence, publicPrice } from '../lib/cart-pricing';
 import { storefrontPhotos } from '../lib/watch-photos';
 import { WatchPhoto } from './WatchPhoto';
 
@@ -71,7 +71,7 @@ const PublicStore: React.FC = () => {
             {summary && summary.length < 360 && <p className="mt-6 text-sm leading-relaxed text-muted">{summary}</p>}
             <div className="mt-7 pt-5 border-t border-line">
               <p className="text-xl">{price ? formatPence(price.retailPricePence) : 'Price unavailable'}</p>
-              {watch.publishStatus !== PublishState.PUBLISHED
+              {!canTestCheckout(watch)
                 ? <p className="mt-2 text-xs text-muted">Preview only · Unavailable to order</p>
                 : price && <p className="mt-2 text-xs text-muted">UK delivery included · Test checkout only</p>}
             </div>
@@ -115,7 +115,7 @@ const PublicStore: React.FC = () => {
                     {item.titleBoutique || item.titleRaw}
                   </p>
                   <p className="mt-2 text-sm">{publicPrice(item) ? formatPence(publicPrice(item)!.retailPricePence) : 'Price unavailable'}</p>
-                  {item.publishStatus !== PublishState.PUBLISHED
+                  {!canTestCheckout(item)
                     ? <p className="mt-1 text-xs text-muted">Preview only · Unavailable to order</p>
                     : publicPrice(item) && <p className="mt-1 text-xs text-muted">UK delivery included · Test checkout only</p>}
                 </div>

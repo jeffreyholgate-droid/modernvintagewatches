@@ -1,4 +1,4 @@
-import { storefrontPhotos, oakPhotoPath, type PhotoMask, type PhotoTone } from './watch-photos.js';
+import { storefrontPhotos, oakPhotoPath, watchPhotoUrls, type PhotoMask, type PhotoTone, type StudioCover } from './watch-photos.js';
 
 export type PublicPrice = {
   policyVersion: string;
@@ -53,10 +53,35 @@ export function restoreCart(value: unknown): CartLine[] {
   }));
 }
 
+type CheckoutListing = {
+  id: string;
+  status: string;
+  publishStatus: string;
+  imageUrls: string[];
+  previewCheckout?: boolean;
+  creamCover?: StudioCover;
+  espressoCover?: StudioCover;
+  photoSelection?: { decision: string; sourceUrl?: string | null };
+};
+
+/** The preview flag comes from the public response and is never stored in the bag. */
+export function canTestCheckout(item?: CheckoutListing | null): boolean {
+  if (typeof item?.id !== 'string' || item.status !== 'ACTIVE') return false;
+  if (item.photoSelection && item.photoSelection.decision !== 'suitable') return false;
+  if (item.publishStatus === 'PUBLISHED') return true;
+  if (item.publishStatus !== 'DRAFT' || item.previewCheckout !== true) return false;
+
+  // Match the exact portrait shown by storefrontPhotos. A stale espresso
+  // release cannot borrow approval from a different cream portrait.
+  const cover = item.espressoCover ?? item.creamCover;
+  return !!cover && Array.isArray(item.imageUrls) && item.imageUrls.includes(cover.sourceUrl) &&
+    watchPhotoUrls([cover.sourceUrl]).length === 1 && watchPhotoUrls([cover.imageUrl]).length === 1 &&
+    (!item.photoSelection || item.photoSelection.sourceUrl === cover.sourceUrl);
+}
+
 export function quotedCartLine(item: any): CartLine | null {
   const price = publicPrice(item);
-  if (!price || typeof item?.id !== 'string' || item.status !== 'ACTIVE' || item.publishStatus !== 'PUBLISHED') return null;
-  if (item.photoSelection && item.photoSelection.decision !== 'suitable') return null;
+  if (!price || !canTestCheckout(item)) return null;
   const photo = storefrontPhotos(item)[0];
   const imageUrl = photo?.espressoUrl ?? photo?.creamUrl ?? (photo?.oak ? oakPhotoPath(photo.oak) : photo?.url);
   return { id: item.id, title: item.titleBoutique || item.titleRaw || 'Watch', imageUrl, imageTone: photo?.tone, imageMask: photo?.mask, qty: 1,

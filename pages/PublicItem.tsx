@@ -3,9 +3,8 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { fetchItem } from '../lib/api';
 import { useCart } from '../lib/cart';
 import { checkoutErrorMessage, checkoutNeedsPriceRefresh, hasCheckoutAttempt, requestCheckout, resumeExistingCheckout } from '../lib/checkout';
-import { formatPence, publicPrice, quotedCartLine } from '../lib/cart-pricing';
+import { canTestCheckout, formatPence, publicPrice, quotedCartLine } from '../lib/cart-pricing';
 import { storefrontPhotos, oakSourceUrl, type DisplayPhoto } from '../lib/watch-photos';
-import { PublishState } from '../types';
 import { WatchPhoto } from './WatchPhoto';
 
 const PublicItem: React.FC = () => {
@@ -53,7 +52,7 @@ const PublicItem: React.FC = () => {
   const title = useMemo(() => item?.titleBoutique || item?.titleRaw || 'Item', [item]);
   useEffect(()=>{if(item&&item.id===id)document.title=title+' | Modern Vintage Watches'},[item,id,title]);
   const photos = useMemo(() => storefrontPhotos(item), [item]);
-  const draftPreview = !!(item?.creamCover || item?.espressoCover) && item.publishStatus === PublishState.DRAFT;
+  const viewOnly = !canTestCheckout(item);
   const pricing = publicPrice(item);
 
   const addToBag = () => {
@@ -62,7 +61,7 @@ const PublicItem: React.FC = () => {
   };
 
   const buyNow = async () => {
-    if (!item || !pricing || busy) return;
+    if (viewOnly || !pricing || busy) return;
     setBusy(true);
     setCheckoutError('');
     try {
@@ -154,11 +153,11 @@ const PublicItem: React.FC = () => {
             {pricing ? <p className="mt-2 text-sm text-muted">UK delivery included</p>
               : <p className="mt-2 text-sm text-muted">We’re confirming the current price. Please try again shortly.</p>}
 
-            {!draftPreview&&<aside className="view-only mt-5">
+            {!viewOnly && <aside className="view-only mt-5">
               <strong>Test checkout only.</strong> No watch will be bought or dispatched. Use test details only.
               {' '}<Link className="underline" to="/ordering">How sourcing works</Link>
             </aside>}
-            {draftPreview ? <p className="mt-6 text-sm text-muted">Preview listing · Available to view only</p> :
+            {viewOnly ? <p className="mt-6 text-sm text-muted">Preview listing · Available to view only</p> :
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 onClick={addToBag}
