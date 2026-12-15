@@ -145,3 +145,26 @@ body:has(.retail-offers dialog[open]) { overflow: hidden; }
   .ro-filters button { padding-inline: .65rem; }
   .ro-pair { grid-template-columns: minmax(0, 1fr); }
 }
+
+.ro-panel summary {cursor:pointer;min-height:2.6rem;padding:.55rem 0;font-weight:600}
+.ro-research select {margin-top:.5rem}
+.ro-research>label {display:block;margin-top:1rem;max-width:26rem}
+.ro-research .ro-scroll {max-height:min(60dvh,32rem)}
+.ro-research th:first-child {width:37%}
+.ro-research th:nth-child(2) {width:20%}
+.ro-research th:last-child {width:10rem}
+.ro-scroll td small {margin-top:.25rem;color:#605b53}
+.ro-scroll .ro-button {min-height:2.75rem}
+@media(max-width:850px){
+  .ro-panel .ro-scroll {max-height:64dvh}
+  .ro-panel .ro-scroll :is(table,tbody) {display:block;width:100%;min-width:0}
+  .ro-panel .ro-scroll thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .ro-panel .ro-scroll tr {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.7rem 1rem;padding:1rem .4rem;border-top:1px solid #d7d3cd}
+  .ro-panel .ro-scroll td {display:block;min-width:0;padding:0;border:none}
+  .ro-panel .ro-scroll td:is(:first-child,:last-child) {grid-column:span 2}
+  .ro-panel .ro-scroll td:first-child {font-size:.97rem;font-weight:600;line-height:1.55}
+  .ro-panel .ro-scroll td small {font-size:.8rem;font-weight:400}
+  .ro-panel .ro-scroll td[data-label]::before {display:block;content:attr(data-label);margin-bottom:.25rem;font-size:.67rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:#686259}
+  .ro-panel .ro-scroll td button {width:100%}
+  .ro-panel .ro-coverage td:nth-child(4),.ro-panel .ro-research td:nth-child(2) {grid-column:span 2}
+}

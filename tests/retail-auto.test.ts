@@ -109,6 +109,7 @@ test('admin sweep refreshes an eligible source once, then preserves its result f
   const first=await call(scan);
   assert.equal(first.summary.accepted,1);
   assert.equal(first.offers[0].priority,true);
+  assert.equal(first.offers[0].estimatedContributionPence,13627);
   assert.equal(first.sources.find((s:any)=>s.id==='beaverbrooks').priority,1);
   process.env.BEAVERBROOKS_FEED_JSON='invalid';
   const repeat=await call(scan);
@@ -118,5 +119,6 @@ test('admin sweep refreshes an eligible source once, then preserves its result f
   const failed=await call({...scan,automatic:false});
   assert.equal(failed.offers[0].stale,true);
   assert.equal(failed.offers[0].priority,false);
+  assert.equal(failed.offers[0].estimatedContributionPence,null);
   delete process.env.BEAVERBROOKS_FEED_JSON;
 });

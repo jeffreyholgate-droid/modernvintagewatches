@@ -1,6 +1,6 @@
 # MVW retail refresh worker
 
-This one-shot Node 24 script runs without a browser. It requires no checkout build, local dependencies, database access or running app. It always connects to the [protected preview](https://mvw-studio-preview.vercel.app/#/admin/retail). It cannot target another deployment or enable a feed. There is no built-in schedule.
+This one-shot Node 24 script runs without a browser. It requires no checkout build, local dependencies, database access or running app. It always connects to the [protected preview](https://mvw-studio-preview.vercel.app/#/admin/retail). It cannot target another deployment or enable a feed. This utility is a fallback. The [preview schedule](retail-background.md) runs independently. Avoid scheduling a duplicate.
 
 ## Run a check
 

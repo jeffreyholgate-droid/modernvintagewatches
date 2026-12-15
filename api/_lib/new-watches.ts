@@ -1,7 +1,7 @@
 import { canonical, matchesBrand, matchesReference, newWatchLimit as limit } from '../../lib/new-watch-copy.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { getSupabase } from './db.js';
-import { creamShopPreview } from './studio/preview-collection.js';
+import { creamShopPreview } from './preview-scope.js';
 import type { NewWatchCopy, NewWatchListing, NewWatchReview, RetailQueue } from '../../server/retailers/types.js';
 
 type Offer = RetailQueue['offers'][number];

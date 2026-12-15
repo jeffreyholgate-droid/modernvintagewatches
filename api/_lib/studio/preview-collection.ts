@@ -7,9 +7,8 @@ import { espressoPath, espressoStorage } from './espresso-storage.js';
 
 type Cover = { itemId: string; sourceUrl: string; outputSha256: string };
 
-export function creamShopPreview() {
-  return process.env.VERCEL_ENV === 'preview' && process.env.MVW_CREAM_STOREFRONT === '1';
-}
+import {creamShopPreview} from '../preview-scope.js';
+export {creamShopPreview};
 
 export function readCoverRelease(value: unknown): Map<string, Cover> {
   const release = value as { version?: number; records?: Cover[] } | null;

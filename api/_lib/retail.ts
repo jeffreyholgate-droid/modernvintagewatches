@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Category } from '../../types.js';
 import { getSettings, getSupabase } from './db.js';
-import { creamShopPreview } from './studio/preview-collection.js';
+import { creamShopPreview } from './preview-scope.js';
 import { newWatchRelease, setNewPreview } from './new-watches.js';
 import { json, readJson } from './respond.js';
 import { pricingForItem } from './pricing.js';
@@ -124,10 +124,13 @@ function queue(book: Book, settings: Awaited<ReturnType<typeof getSettings>>): R
         (!snapshot.complete && (snapshot.unconfirmed ? missing.has(id) : offer.checkedAt < snapshot.checkedAt)) ||
         Date.now()-Date.parse(offer.checkedAt)>=expiry;
       let retailPricePence: number | null = null;
+      let estimatedContributionPence:number|null=null;
       try {
-        retailPricePence = pricingForItem({ category:Category.WATCH, priceGbp:offer.pricePence/100,shippingGbp:0 },settings).retailPricePence;
+        const pricing=pricingForItem({ category:Category.WATCH, priceGbp:offer.pricePence/100,shippingGbp:0 },settings);
+        retailPricePence=pricing.retailPricePence;
+        if(!stale) estimatedContributionPence=pricing.estimatedContributionPence;
       } catch { /* Leave a lead visible even if the price needs attention. */ }
-      byLink.set(id,{...offer, channel, id, retailPricePence, stale,
+      byLink.set(id,{...offer, channel, id, retailPricePence, estimatedContributionPence, stale,
         priority: !stale && priorityDiscount(offer.pricePence,offer.rrpPence),
         passesMargin: !stale && !offer.rrpConflict && retailPricePence !== null && qualifyingDiscount(retailPricePence,offer.rrpPence)});
     }

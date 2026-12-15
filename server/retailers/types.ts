@@ -23,7 +23,7 @@ export type RetailQueue = {
   newPreview?: NewWatchReview;
   summary?: { checked: number; accepted: number; skipped: number };
   offers: Array<RetailOffer & {
-    id: string; channel: string; retailPricePence: number | null; passesMargin: boolean; stale: boolean; priority: boolean;
+    id: string; channel: string; retailPricePence: number | null; estimatedContributionPence?:number | null; passesMargin: boolean; stale: boolean; priority: boolean;
   }>;
   sources: Array<{ id: string; name: string; url?: string; mode?: 'scan' | 'feed' | 'import'; checkedAt?: string; complete?: boolean; issue?: string; checked?: number; accepted?: number; priority?: number; candidates?: RetailCandidate[]; setup?: string; programme?: string }>;
 };

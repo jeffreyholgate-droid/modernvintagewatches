@@ -1,6 +1,6 @@
 # New watches from UK retailers
 
-Open **Admin → New watch offers** at `/#/admin/retail`. When this signed-in page opens or returns to the foreground it automatically checks connected retailers whose last check was at least 12 hours ago. It checks for overdue sources every 15 minutes while open. A closed page cannot start a scan. No paid job or subscription is used.
+Open **Admin → New watch offers** at `/#/admin/retail`. When this signed-in page opens or returns to the foreground it automatically checks connected retailers whose last check was at least 12 hours ago. It checks for overdue sources every 15 minutes while open. The [preview scheduler](retail-background.md) also checks due work independently of the browser. Individual requests are bounded and need no paid model.
 
 Choose **Check connected sources** to refresh all configured sources immediately or **Scan retailer** for an individual check. **Stop after this check** keeps completed results. Reload queue reads stored results. Empty, blocked and incomplete responses have separate coverage messages.
 
@@ -11,6 +11,7 @@ Choose **Check connected sources** to refresh all configured sources immediately
 * F.Hinds checks up to 12 products on its first sale page against their product pages. Coverage remains partial.
 * CW Sellors checks up to four pages each of the luxury and designer collections, then up to 16 product pages. It verifies that the shop's UK price template labels the comparison price as RRP. No retailer script is executed.
 * Chapelle, WATCHO and WatchShop check the first sale or watch catalogue page, then verify up to 18 products in descending discount order. WatchShop requires the UK ticket price field to be labelled RRP. Banks Lyon checks the first clearance page and excludes ex-display and unworn offers.
+* The [additional retailer checks](retail-background.md) run on the protected preview. The private review list keeps former prices separate from verified offers and expires after 24 hours. A previously higher selling price cannot qualify as RRP. The prefilled review form leaves RRP, evidence and confirmation blank.
 * Source coverage includes direct links and searches for other retailers. These are discovery links. The retailer directory is expandable and does not imply a feed agreement. A search result or previous selling price alone cannot establish RRP.
 * Use [approved feeds](approved-retail-feed.md) where authorised, **Add an offer** for a single checked product or **Import CSV** for up to 3,000 rows. The template is in the dialog. Check the retailer's supply and reuse terms before using a feed or listing.
 

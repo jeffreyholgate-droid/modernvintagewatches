@@ -97,7 +97,7 @@ function ResearchList({sources,busy,open}:{sources:Source[];busy:boolean;open:(r
   if(!rows.length)return null;
   return <section className="ro-panel">
     <details className="ro-research">
-      <summary>Price drops to verify · {rows.length} watches from {options.length} retailers</summary>
+      <summary>Price drops to verify · {rows.length} leads from {options.length} retailers</summary>
       <p>These prices are lower than a previous selling price. We need an explicit UK RRP, the exact reference, new condition and current stock before adding a watch to the offers below.</p>
       <label>Review retailer <select value={filter} onChange={e=>setFilter(e.target.value)}>
         <option value="">All retailers</option>
@@ -108,8 +108,8 @@ function ResearchList({sources,busy,open}:{sources:Source[];busy:boolean;open:(r
         <table><thead><tr><th>Watch</th><th>Retailer</th><th>Current</th><th>Previous</th><th>Review</th></tr></thead>
         <tbody>{visible.map(r=><tr key={r.url}>
           <td><a className="ro-link" target="_blank" rel="noreferrer noopener" href={r.url}>{r.title} ↗︎</a>
-          {r.reference && <small>{r.reference}</small>}</td><td>{r.retailer}</td>
-          <td>{formatPence(r.pricePence)}</td><td>{formatPence(r.previousPence)}</td>
+          {r.reference && <small>{r.reference}</small>}</td><td data-label="Retailer">{r.retailer}</td>
+          <td data-label="Current">{formatPence(r.pricePence)}</td><td data-label="Previous">{formatPence(r.previousPence)}</td>
           <td><button className="ro-button" type="button" disabled={busy} onClick={()=>open(r)}>Check RRP</button></td>
         </tr>)}</tbody></table>
       </div>
@@ -309,11 +309,11 @@ function PreviewEditor({ action, revision, onClose, onSave }: {
         <label>Short note<textarea name="note" required minLength={10} maxLength={280} rows={3}
           defaultValue={action.selected?.note} /></label>
         <label className="ro-confirm"><input type="checkbox" name="verified" required />
-          I checked the brand, model, reference and note against the source. This text-only preview cannot be ordered.
+          I checked the brand, model, reference and note against the source. This preview cannot be ordered.
         </label>
       </fieldset>}
       {action.kind === 'remove' && <p>Remove <strong>{action.selected.brand} {action.selected.model}</strong> (ref. {action.selected.reference})
-        {' '}from the New watches preview? This only removes the preview text.</p>}
+        {' '}from the New watches preview? This hides the listing and its photograph from the preview.</p>}
       {error && <p className="ro-error" role="alert">{error}</p>}
       <button type="submit" className="ro-button ro-primary" disabled={saving}>
         {saving ? 'Saving…' : offer ? 'Save preview' : 'Remove from preview'}
@@ -330,6 +330,7 @@ function OfferTable({ offers, preview, busy, onSelect }: {
 }) {
   const [filter, setFilter] = useState<keyof typeof states>('all');
   const [priorityOnly,setPriorityOnly]=useState(false);
+  const [shortlist,setShortlist]=useState(false);
   const [retailer, setRetailer] = useState('');
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState('priority');
@@ -339,7 +340,8 @@ function OfferTable({ offers, preview, busy, onSelect }: {
   const available = offers.filter(item => (!retailer || item.retailer === retailer) &&
     [item.title, item.retailer, item.reference].join(' ').toLowerCase().includes(search));
   const priority = available.filter(item=>item.priority);
-  const matched = priorityOnly ? priority : available;
+  const viable=priority.filter(item=>state(item)==='margin'&&(item.estimatedContributionPence??0)>=10000);
+  const matched = shortlist ? viable : priorityOnly ? priority : available;
   const filtered = matched.filter(item => filter === 'all' || state(item) === filter).sort((a, b) =>
     order === 'priority' ? priorityOrder(a,b)
       : order === 'newest' ? Date.parse(b.checkedAt) - Date.parse(a.checkedAt)
@@ -363,14 +365,19 @@ function OfferTable({ offers, preview, busy, onSelect }: {
       </div>}
     </div>
     <p>MVW estimates include the standard margin and delivery allowance. Check inbound postage separately. The target keeps the MVW price at least 15% below RRP.</p>
+    <p>Contribution is the amount left after the watch, delivery allowance and estimated payment fees. Inspection, returns, overheads and any extra insurance still come out of this amount.</p>
     {offers.length > 0 && <div role="group" aria-label="Filter by review status" className="ro-filters">
       <button type="button" className="ro-priority" aria-pressed={priorityOnly}
-        onClick={()=>{setPriorityOnly(!priorityOnly);setFilter('all');setPage(0);}}>
+        onClick={()=>{setShortlist(false);setPriorityOnly(!priorityOnly);setFilter('all');setPage(0);}}>
         40%+ only <span>{priority.length}</span>
       </button>
+      <button type="button" className="ro-priority" aria-pressed={shortlist}
+        onClick={()=>{setPriorityOnly(false);setShortlist(!shortlist);setFilter('all');setPage(0)}}>
+        40%+ · meets target · £100+ left <span>{viable.length}</span>
+      </button>
       {(Object.keys(states) as Array<keyof typeof states>).map(key =>
-        <button key={key} type="button" aria-pressed={filter === key && (key !== 'all' || !priorityOnly)}
-          onClick={() => { if(key==='all')setPriorityOnly(false);setFilter(key); setPage(0); }}>
+        <button key={key} type="button" aria-pressed={filter === key && (key !== 'all' || (!priorityOnly&&!shortlist))}
+          onClick={() => { if(key==='all'){setPriorityOnly(false);setShortlist(false);}setFilter(key); setPage(0); }}>
           {states[key]} <span>{key === 'all' ? available.length : matched.filter(item => state(item) === key).length}</span>
         </button>)}
     </div>}
@@ -398,6 +405,7 @@ function OfferTable({ offers, preview, busy, onSelect }: {
             <details><summary>Evidence</summary>{item.rrpEvidence}</details>
           </td>
           <td data-label="MVW estimate">{price == null ? 'Unavailable' : formatPence(price)}
+            {item.estimatedContributionPence!=null&&<small><b>{formatPence(item.estimatedContributionPence)}</b> contribution</small>}
             {price != null && <small>{price > item.rrpPence ? 'Above RRP' : `${discount(price, item.rrpPence)}% below RRP`}</small>}
           </td>
           <td data-label="Review"><span className="ro-tag" data-status={status}>{states[status]}</span>
@@ -566,15 +574,15 @@ export default function RetailOffers() {
             </div>
             {(!notice && (source.issue || source.complete === false)) || !isConnected(source)
               ? <p className="ro-note">{sourceStatus(source)}</p> : null}
-            <p>This page checks overdue sources every 15 minutes while open. Scans are due every 12 hours. Offers expire after 24 hours.</p>
+            <p>{queue.newPreview?'The preview checks for due scans in the background. ':''}This page also checks while open. Scans are due every 12 hours. Offers expire after 24 hours.</p>
             <details>
               <summary>Source coverage · {checked.length} of {merchants.length} retailers returned products · {needingHelp.length} need attention</summary>
               <p>Use each search link to find other sale pages. Check the RRP and stock on the product page before importing a result.</p>
-              <div className="ro-scroll"><table>
+              <div className="ro-scroll ro-coverage" tabIndex={0}><table>
                 <thead><tr><th>Retailer</th><th>Method</th><th>Last check</th><th>Results</th><th>Search</th></tr></thead>
-                <tbody>{sources.map(s => <tr key={s.id}><td><RetailLink source={s} /></td><td>{modes[s.mode ?? 'import']}
+                <tbody>{sources.map(s => <tr key={s.id}><td><RetailLink source={s} /></td><td data-label="Method">{modes[s.mode ?? 'import']}
                   {s.programme && <small><a className="ro-link" href={s.programme} target="_blank" rel="noopener noreferrer">Partner programme ↗︎</a></small>}</td>
-                  <td>{checkedAt(s.checkedAt)}</td><td><strong>{coverage(s)}</strong><small>{sourceStatus(s)}</small>{isConnected(s)&&s.setup&&<small>{s.setup}</small>}</td><td><FindSale source={s} /></td></tr>)}</tbody>
+                  <td data-label="Last check">{checkedAt(s.checkedAt)}</td><td><strong>{coverage(s)}</strong><small>{sourceStatus(s)}</small>{isConnected(s)&&s.setup&&<small>{s.setup}</small>}</td><td><FindSale source={s} /></td></tr>)}</tbody>
               </table></div>
             </details>
           </> : <p>No connected sources yet. Use Import CSV or Add an offer to review a UK retailer.</p>}
