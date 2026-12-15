@@ -12,7 +12,25 @@ Last reviewed on 15 December 2026. This is the internal implementation record fo
 | `/#/ordering?topic=help` | Offers checkout recovery and contact guidance. |
 | `/#/bag`, `/#/checkout/cancel`, `/#/checkout/success` | Distinguish test checkout from an actual order. A successful test shows only the last eight characters of the session reference. |
 
-The contact route can display one verified customer-facing mailbox from the build variable `VITE_MVW_SUPPORT_EMAIL`. It is optional in preview. Until set, testers are directed back to the person who provided the preview. Never place a credential in a Vite variable. This setting is embedded into the frontend bundle. Rebuild and verify the recipient after any change. This link opens the user’s email application and does not send anything automatically.
+## Public seller profile
+
+Only enter verified information approved for public display. **Every Vite value below is public in a built site**, even when the page hides an incomplete profile. Never enter passwords, private logins, payment credentials, identity documents or an address that has not been cleared for publication.
+
+| Build variable | What to provide |
+| --- | --- |
+| `VITE_MVW_SUPPORT_EMAIL` | One monitored mailbox for enquiries, complaints and returns. No URL or email headers. |
+| `VITE_MVW_PRIVACY_EMAIL` | Optional separate privacy mailbox. Leave empty to use the support mailbox. |
+| `VITE_MVW_SELLER_TYPE` | `sole-trader` or `limited-company`. Other structures need a separate review before configuration. |
+| `VITE_MVW_SELLER_NAME` | Full legal name of the person or company trading as Modern Vintage Watches. |
+| `VITE_MVW_BUSINESS_ADDRESS` | Single-line public operating address with UK postcode. |
+| `VITE_MVW_RETURNS_ADDRESS` | Single-line confirmed returns address with UK postcode. Enter it explicitly even when it matches the operating address. |
+| `VITE_MVW_COMPANY_NUMBER` | Limited company only. Eight digits or two uppercase letters and six digits. Include any leading zeros. |
+| `VITE_MVW_REGISTERED_IN` | Limited company only. Use `England and Wales`, `Wales`, `Scotland` or `Northern Ireland`. |
+| `VITE_MVW_REGISTERED_OFFICE` | Limited company only. Single-line public registered office with UK postcode. |
+
+Use Node 24 to run `node scripts/check-business-profile.mjs` with the same public environment variables as the intended build. For a local rehearsal with a dedicated, ignored file containing only the public settings above, use `node --env-file=.env.profile.local scripts/check-business-profile.mjs`. This script reads its process environment. It does not load Vite files automatically or change the deployment. Exit code 1 identifies missing or malformed variable names without logging their values. Exit code 0 means the fields passed format checks. Confirm the actual seller, locations, mailbox delivery and access before launch.
+
+All settings are optional during preview. With no valid support mailbox, testers are directed to the person who shared the preview. A valid support mailbox can stand alone while the remaining details are gathered. Once the profile is complete, the footer and Help page show seller details and the Returns page shows the confirmed returns location. Rebuild after changes. Check Help, Privacy and Returns from a mobile browser and verify each email recipient. These links open an email application and send nothing automatically. A complete profile keeps the preview closed for real orders.
 
 ## Required information and decisions before taking orders
 

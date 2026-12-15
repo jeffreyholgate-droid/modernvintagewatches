@@ -4,9 +4,15 @@ import {createElement} from 'react';
 import {MemoryRouter} from 'react-router-dom';
 import {renderToStaticMarkup} from 'react-dom/server';
 import Ordering, {supportEmail} from '../pages/Ordering.js';
+import SellerFooter from '../pages/SellerFooter.js';
+import {checkBusinessProfile, type BusinessProfile} from '../lib/business-profile.js';
+import {NewCollectionContext} from '../lib/new-collection.js';
+import {spawnSync} from 'node:child_process';
 
-function screen(url:string) {
-  return renderToStaticMarkup(createElement(MemoryRouter, {initialEntries:[url]}, createElement(Ordering)));
+function screen(url:string, available=true, profile?:BusinessProfile) {
+  const value={available,items:[],state:'ready' as const,retry(){}};
+  return renderToStaticMarkup(createElement(MemoryRouter, {initialEntries:[url]},
+    createElement(NewCollectionContext.Provider,{value},createElement(Ordering,{profile}))));
 }
 
 test('ordering identifies stock imagery, sourcing risk, UK delivery and test-only checkout',()=>{
@@ -50,4 +56,85 @@ test('public contact must be one mailbox without headers, URLs or example domain
     'a@b.uk\r\nBcc:b@b.uk','a@b.uk,box@c.uk','javascript:alert(1)','a%0a@b.uk']) {
     assert.equal(supportEmail(input),null);
   }
+});
+
+test('no links to a closed or empty new collection in the customer guide',()=>{
+  for(const topic of ['ordering','returns','help','privacy']){
+    assert.doesNotMatch(screen('/ordering?topic='+topic,false),/href="\/new"|stock photographs/);
+    assert.match(screen('/ordering?topic='+topic,true),/href="\/new"/);
+  }
+});
+
+const fixture={
+  VITE_MVW_SELLER_TYPE:'sole-trader',
+  VITE_MVW_SUPPORT_EMAIL:'help@fixture-shop.uk',
+  VITE_MVW_SELLER_NAME:'A & B Fixture',
+  VITE_MVW_BUSINESS_ADDRESS:'Fixture House, Sample Town, ZZ1 1ZZ',
+  VITE_MVW_RETURNS_ADDRESS:'Fixture Warehouse, Sample Town, ZZ2 2ZZ',
+};
+test('seller identity, separate return location and privacy mailbox are consistent across routes',()=>{
+  const profile=checkBusinessProfile(fixture);
+  assert.deepEqual(profile.issues,[]);
+  assert.equal(profile.privacy,profile.support);
+  const footer=renderToStaticMarkup(createElement(SellerFooter,{profile}));
+  const help=screen('/ordering?topic=help&name=intruder',true,profile);
+  for(const html of [footer,help]){
+    assert.match(html,/A &amp; B Fixture/);
+    assert.match(html,/Fixture House/);
+    assert.match(html,/mailto:help@fixture-shop.uk/);
+    assert.doesNotMatch(html,/intruder|Warehouse|Registered office/);
+  }
+  const returns=screen('/ordering?topic=returns',true,profile);
+  assert.match(returns,/Fixture Warehouse/);
+  assert.match(returns,/do not send a watch/);
+  const separate=checkBusinessProfile({...fixture,VITE_MVW_PRIVACY_EMAIL:'privacy@fixture-shop.uk'});
+  assert.match(screen('/ordering?topic=privacy',true,separate),/mailto:privacy@fixture-shop.uk/);
+  assert.match(screen('/ordering?topic=privacy',true,profile),/mailto:help@fixture-shop.uk/);
+});
+
+test('incomplete or malformed profile withholds identity and return address while retaining safe contacts',()=>{
+  const empty=checkBusinessProfile({});
+  assert.equal(renderToStaticMarkup(createElement(SellerFooter,{profile:empty})),'');
+  for(const overrides of [
+    {VITE_MVW_SELLER_TYPE:'unrecognised'}, {VITE_MVW_SELLER_NAME:'<script>'},
+    {VITE_MVW_SELLER_NAME:'TBC'}, {VITE_MVW_SELLER_NAME:'Brand\nBrand'},
+    {VITE_MVW_BUSINESS_ADDRESS:'Private location'}, {VITE_MVW_RETURNS_ADDRESS:'same'},
+    {VITE_MVW_PRIVACY_EMAIL:'a@example.com'}, {VITE_MVW_SUPPORT_EMAIL:'javascript:alert(1)'},
+  ]){
+    const profile=checkBusinessProfile({...fixture,...overrides});
+    assert.deepEqual(profile.issues,Object.keys(overrides));
+    assert.equal(profile.seller,null);
+    assert.doesNotMatch(screen('/ordering?topic=returns',true,profile),/Fixture Warehouse/);
+    assert.doesNotMatch(screen('/ordering?topic=help',true,profile),/Fixture House|javascript:|<script>/);
+    if(!overrides.VITE_MVW_SUPPORT_EMAIL) assert.equal(profile.support,fixture.VITE_MVW_SUPPORT_EMAIL);
+  }
+});
+
+test('limited company requires registration, jurisdiction and registered office',()=>{
+  const company={...fixture,VITE_MVW_SELLER_TYPE:'limited-company'};
+  const missing=checkBusinessProfile(company);
+  assert.equal(missing.seller,null);
+  assert.deepEqual(missing.issues.sort(),['VITE_MVW_COMPANY_NUMBER','VITE_MVW_REGISTERED_IN','VITE_MVW_REGISTERED_OFFICE']);
+  const full={...company,VITE_MVW_COMPANY_NUMBER:'SC001234',VITE_MVW_REGISTERED_IN:'Scotland',
+    VITE_MVW_REGISTERED_OFFICE:'Fixture Office, Sample Town, ZZ3 3ZZ'};
+  const html=renderToStaticMarkup(createElement(SellerFooter,{profile:checkBusinessProfile(full)}));
+  assert.match(html,/SC001234/);
+  assert.match(html,/Registered in Scotland/);
+  assert.match(html,/Fixture Office/);
+  for(const number of ['','00000000','COMPANY','<000001>','123']){
+    assert.equal(checkBusinessProfile({...full,VITE_MVW_COMPANY_NUMBER:number}).seller,null);
+  }
+});
+
+test('release check exits nonzero and identifies only field names for missing or malformed values',()=>{
+  function run(env:Record<string,string>){
+    return spawnSync(process.execPath,['scripts/check-business-profile.mjs'],{env,encoding:'utf8'});
+  }
+  const failed=run({...fixture,VITE_MVW_SELLER_NAME:'bad@fixture-shop.uk'});
+  assert.equal(failed.status,1);
+  assert.match(failed.stderr,/VITE_MVW_SELLER_NAME/);
+  assert.doesNotMatch(failed.stderr+failed.stdout,/fixture|Sample Town/i);
+  const passed=run(fixture);
+  assert.equal(passed.status,0);
+  assert.doesNotMatch(passed.stderr+passed.stdout,/fixture|Sample Town/i);
 });

@@ -1,5 +1,10 @@
 import React, {useEffect, useRef} from 'react';
 import {Link, useSearchParams} from 'react-router-dom';
+import {useNewCollection} from '../lib/new-collection.js';
+import {publicBusiness} from '../lib/public-business.js';
+import type {BusinessProfile} from '../lib/business-profile.js';
+import {SellerDetails} from './SellerFooter.js';
+export {supportEmail} from '../lib/business-profile.js';
 
 const pages = [
   {key:'ordering', label:'How ordering works', to:'/ordering'},
@@ -12,36 +17,29 @@ const link = 'underline underline-offset-4 decoration-stone-400 hover:decoration
 const body = 'text-[.95rem] text-stone-700 leading-7';
 const heading = 'font-serif text-xl tracking-tight';
 
-// Only render a deliberately configured, public mailbox. Never use an admin
-// login or a value from the page URL as a customer contact.
-export function supportEmail(value:unknown):string | null {
-  if (typeof value !== 'string') return null;
-  const address = value.trim();
-  if (address.length > 254 || !/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i.test(address)) return null;
-  const [user,domain] = address.split('@');
-  if(user.length > 64 || domain.split('.').some(part=>part.length>63) ||
-    /(?:^|\.)(?:example\.(?:com|net|org)|invalid|example|test|localhost)$/i.test(domain)) return null;
-  return address;
+function Mailbox({email}:{email:string}) {
+  return <a className={link+' break-all'} href={'mailto:'+email}>{email}</a>;
 }
 
-function Support() {
-  const env = (import.meta as ImportMeta & {env?:Record<string,string>}).env;
-  const email = supportEmail(env?.VITE_MVW_SUPPORT_EMAIL);
+function Support({profile}:{profile:BusinessProfile}) {
+  const {support,privacy,seller}=profile;
   return <>
     <h2 className={heading}>Contact Modern Vintage Watches</h2>
-    <p className={body}>{email
-      ? <>For questions about a watch, checkout or privacy, email <a className={link+' break-all'} href={'mailto:'+email}>{email}</a>.</>
+    <p className={body}>{support
+      ? <>For enquiries{privacy===support?', privacy requests':''} or complaints, email <Mailbox email={support}/>.</>
       : 'For help with this private preview, contact the person who shared the preview link with you.'}
       {' '}Include the model and reference if you know them. Keep card details, addresses and payment links private.</p>
+    {privacy && privacy!==support && <p className={body}>For privacy requests, email <Mailbox email={privacy}/>.</p>}
+    {seller && <address className={body+' not-italic break-words'}><SellerDetails seller={seller}/></address>}
   </>;
 }
 
-function OrderingGuide() {
+function OrderingGuide({available}:{available:boolean}) {
   return <>
     <section className="space-y-3">
       <h2 className={heading}>Choosing a watch</h2>
       <p className={body}>We select individual <Link className={link} to="/pre-owned">pre-owned watches</Link> from sellers on eBay. The original listing photographs show the particular watch. Where we use a studio cover, open the original to compare the dial, case, bracelet and visible wear.</p>
-      <p className={body}>Our <Link className={link} to="/new">new collection</Link> uses stock photographs for the model shown. Prices are estimates. These watches are available to view only.</p>
+      {available && <p className={body}>Our <Link className={link} to="/new">new collection</Link> uses stock photographs for the model shown. Prices are estimates. These watches are available to view only.</p>}
     </section>
     <section className="space-y-3">
       <h2 className={heading}>When we source a watch</h2>
@@ -57,8 +55,13 @@ function OrderingGuide() {
   </>;
 }
 
-function ReturnsGuide() {
+function ReturnsGuide({profile}:{profile:BusinessProfile}) {
   return <>
+    {profile.support && <section className="space-y-3">
+      <h2 className={heading}>Returns enquiries</h2>
+      <p className={body}>Email <Mailbox email={profile.support}/> with any questions. Please do not send a watch during the preview.</p>
+      {profile.seller && <address className={body+' not-italic break-words'}>Returns address · {profile.seller.returns}</address>}
+    </section>}
     <section className="space-y-3">
       <h2 className={heading}>Changing your mind</h2>
       <p className={body}>For an ordinary online watch purchase from a UK business, you can generally cancel before delivery or within 14 days starting the day after you receive the watch. You don’t need to give a reason.</p>
@@ -79,7 +82,7 @@ function ReturnsGuide() {
   </>;
 }
 
-function PrivacyGuide() {
+function PrivacyGuide({profile}:{profile:BusinessProfile}) {
   return <>
     <section className="space-y-3">
       <h2 className={heading}>Your bag and checkout</h2>
@@ -94,7 +97,9 @@ function PrivacyGuide() {
     <section className="space-y-3">
       <h2 className={heading}>Browsing the preview</h2>
       <p className={body}>Vercel hosts the website. Loading photographs and page resources can also connect your browser to services such as Supabase and eBay. These requests can share your IP address and browser details with the provider.</p>
-      <p className={body}>For help accessing, correcting or removing information, <Link to="/ordering?topic=help" className={link}>contact us</Link>. You can also <a className={link} href="https://ico.org.uk/make-a-complaint/">raise a concern with the Information Commissioner’s Office</a>.</p>
+      <p className={body}>For help accessing, correcting or removing information, {profile.privacy
+        ? <>email <Mailbox email={profile.privacy}/></>
+        : <Link to="/ordering?topic=help" className={link}>contact us</Link>}. You can also <a className={link} href="https://ico.org.uk/make-a-complaint/">raise a concern with the Information Commissioner’s Office</a>.</p>
     </section>
   </>;
 }
@@ -107,9 +112,9 @@ const questions = [
   ['Does a watch include a warranty, box or papers?', 'Check the individual description for included accessories. A stock photograph or original packaging alone cannot establish whether a warranty is valid or transferable.'],
 ] as const;
 
-function HelpGuide() {
+function HelpGuide({profile}:{profile:BusinessProfile}) {
   return <>
-    <section className="space-y-3"><Support/></section>
+    <section className="space-y-3"><Support profile={profile}/></section>
     <section>
       <h2 className={heading}>Common questions</h2>
       <div className="mt-4 divide-y divide-stone-200 border-y border-line">
@@ -123,7 +128,8 @@ function HelpGuide() {
   </>;
 }
 
-export default function Ordering() {
+export default function Ordering({profile=publicBusiness}:{profile?:BusinessProfile}={}) {
+  const {available}=useNewCollection();
   const [search] = useSearchParams();
   const page = pages.find(entry=>entry.key===search.get('topic')) ?? pages[0];
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -151,10 +157,10 @@ export default function Ordering() {
             ? 'This guide covers general UK consumer rights. The private preview takes no real orders or payments, so there is nothing to return.'
             : 'Private preview. Orders are closed. If you try the Stripe test checkout, use test details only.'}
         </p>
-        {page.key==='returns'?<ReturnsGuide/>:page.key==='privacy'?<PrivacyGuide/>:page.key==='help'?<HelpGuide/>:<OrderingGuide/>}
+        {page.key==='returns'?<ReturnsGuide profile={profile}/>:page.key==='privacy'?<PrivacyGuide profile={profile}/>:page.key==='help'?<HelpGuide profile={profile}/>:<OrderingGuide available={available}/>}
         <div className="border-t border-line pt-6 flex flex-wrap gap-5 text-sm">
           <Link to="/pre-owned" className={link}>Browse pre-owned watches</Link>
-          <Link to="/new" className={link}>Browse new watches</Link>
+          {available && <Link to="/new" className={link}>Browse new watches</Link>}
         </div>
       </article>
     </div>
