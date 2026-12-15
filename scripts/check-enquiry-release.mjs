@@ -14,7 +14,7 @@ const digest=/^[a-f0-9]{64}$/;
 const allowed={
   '':['package.json','site','vercel.json'],
   site:['assets','collection','index.html'],
-  'site/assets':/^(?:index-[\w-]+\.(?:js|css)|[a-f0-9]{64}\.(?:woff2|css)|(?:libre-baskerville|inter)-license\.txt)$/,
+  'site/assets':/^(?:index-[\w-]+\.(?:js|css)|gmt-pepsi-(?:800|1600)-[\w-]+\.jpg|[a-f0-9]{64}\.(?:woff2|css)|(?:libre-baskerville|inter)-license\.txt)$/,
   'site/collection':/^(?:index\.json|[a-f0-9]{64}\.(?:png|webp|jpeg|jpg))$/,
 };
 class Hold extends Error {}
@@ -74,7 +74,8 @@ export async function withCleanBuild(source,reviewedIndex,input,inspect){
     for(const name of ['api','lib','pages','server'])await copyCode(join(project,name),join(stage,name));
     await mkdir(join(stage,'scripts'));
     for(const name of ['App.tsx','index.tsx','index.html','styles.css','types.ts','vite.config.ts',
-      'package.json','tsconfig.json','postcss.config.cjs','tailwind.config.cjs','vercel.json','scripts/build-enquiries.mjs']){
+      'package.json','tsconfig.json','postcss.config.cjs','tailwind.config.cjs','vercel.json','scripts/build-enquiries.mjs',
+      'pages/editorial/gmt-pepsi-800.jpg','pages/editorial/gmt-pepsi-1600.jpg']){
       await copyFile(join(project,name),join(stage,name));
     }
     await symlink(join(project,'node_modules'),modules,'junction');

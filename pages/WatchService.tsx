@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { publicBusiness } from '../lib/public-business.js';
 import { supportEmail } from '../lib/business-profile.js';
 import { enquiryOnly } from '../lib/release-mode.js';
+import CopyEmail from './CopyEmail.js';
 
 export function enquiryHref(address: unknown, model: string, reference?: string) {
   const recipient = supportEmail(address);
@@ -26,6 +27,7 @@ export function WatchEnquiry({model, reference, address}: Watch & {address: stri
       <a className="inline-flex w-full items-center justify-center px-5 py-3.5 bg-[#172d29] hover:bg-[#284640] text-white font-medium transition-colors"
         href={href ?? 'mailto:'+recipient}>Enquire about this watch</a>
       <p className="mt-3 text-stone-700">Opens your email app. You can also write to <span className="inline-block max-w-full break-all select-all">{recipient}</span>.</p>
+      <CopyEmail address={recipient}/>
       <p className="mt-2 text-stone-700">An enquiry doesn’t reserve a watch or commit you to a purchase.</p>
     </> : <p className="text-stone-700">Email enquiries are currently unavailable.</p>}
     <Link to="/ordering?topic=privacy" className="inline-flex items-center min-h-11 underline underline-offset-4">How we use your information</Link>

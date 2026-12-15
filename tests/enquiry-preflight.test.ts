@@ -43,7 +43,8 @@ test('preflight refuses a ZIP, extra configuration, private files and linked fil
   const zip=join(root,'archive.zip');
   await writeFile(zip,'fixture');
   await assert.rejects(packageDigest(zip),/unpacked/);
-  for(const name of ['.env.local','site/assets/index-fixture.js.map','site/collection/prices.json']){
+  for(const name of ['.env.local','site/assets/index-fixture.js.map','site/collection/prices.json',
+    'site/assets/gmt-pepsi-original.jpg','site/assets/gmt-pepsi-800-fixture.jpg.js','site/assets/stock.jpg']){
     const path=join(dir,name);
     await writeFile(path,'fixture');
     await assert.rejects(packageDigest(dir),/unexpected/);

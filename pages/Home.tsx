@@ -1,20 +1,15 @@
-import {useCatalogueRefresh} from '../lib/useCatalogueRefresh';
-import React, {useEffect, useState} from 'react';
+import React, {useState} from 'react';
 import {Link} from 'react-router-dom';
-import {fetchPublicItems} from '../lib/api';
 import {useNewCollection} from '../lib/new-collection';
-import type {AppStateItem} from '../lib/store';
 import type {VisibleModel} from '../lib/new-collection';
 import {enquiryOnly} from '../lib/release-mode';
-import {storefrontPhotos} from '../lib/watch-photos';
-import {WatchPhoto} from './WatchPhoto';
 import {newPath} from '../lib/new-links';
-import {Category,PublishState} from '../types';
+import gmtSmall from './editorial/gmt-pepsi-800.jpg';
+import gmtLarge from './editorial/gmt-pepsi-1600.jpg';
 import './boutique.css';
 
 export default function Home(){
-  const generation=useCatalogueRefresh();
-  const [feature,setFeature]=useState<AppStateItem>();
+  const [photoFailed,setPhotoFailed]=useState(false);
   const {items,available}=useNewCollection();
   const fresh=React.useMemo(()=>{
     const selection:VisibleModel[]=[];
@@ -26,35 +21,26 @@ export default function Home(){
     }
     return selection;
   },[items]);
-  const [loaded,setLoaded]=useState(false);
-  const [failed,setFailed]=useState(false);
-  useEffect(()=>{
-    const controller=new AbortController();
-    fetchPublicItems().then(items=>{
-      if(controller.signal.aborted)return;
-      const eligible=items.filter(x=>x.category===Category.WATCH && (enquiryOnly || x.status==='ACTIVE') &&
-        (x.publishStatus===PublishState.PUBLISHED||x.creamCover||x.espressoCover) && storefrontPhotos(x).length);
-      setFailed(false);
-      setFeature(eligible.find(x=>x.titleBoutique?.includes('Santos Galbée'))||eligible[0]);
-    }).catch(()=>{if(!controller.signal.aborted)setFeature(undefined)}).finally(()=>{if(!controller.signal.aborted)setLoaded(true)});
-    return ()=>controller.abort();
-  },[generation]);
-  const title=feature?.titleBoutique||feature?.titleRaw||'';
   return <div className="boutique">
-    <section className={'boutique-lead'+(loaded&&(!feature||failed)?' lead-simple':'')}>
+    <section className={'boutique-lead'+(photoFailed?' lead-simple':'')}>
       <div className="lead-copy">
         <p className="eyebrow">Modern Vintage Watches</p>
         <h1>Watches worth<br/><em>a closer look.</em></h1>
         <p className="lead-intro">{enquiryOnly
-          ? 'Explore our selection of pre-owned watches and new references. Tell us what you’re looking for and we’ll check availability and price.'
+          ? 'Explore new and pre-owned watches. If you have a particular model in mind, we’ll check its availability and price for you.'
           : <>Explore pre-owned watches with their original photographs{available?', or browse new models selected by reference':''}.</>}</p>
         <div className="lead-links"><Link className="shop-button" to="/pre-owned">Explore pre-owned</Link>
           {available&&<Link className="shop-button shop-outline" to="/new">Discover new watches</Link>}</div>
       </div>
-      {feature&&!failed?<Link className="lead-portrait" to={'/item/'+feature.id}>
-        <WatchPhoto photo={storefrontPhotos(feature)[0]} alt={title} eager onReady={ok=>{if(!ok)setFailed(true)}}/>
-        <span>{title} <span aria-hidden="true">↗</span></span>
-      </Link>:!loaded&&<div aria-hidden="true" className="lead-portrait"/>}
+      {/* This is editorial photography. It must never open a listing or imply availability. */}
+      {!photoFailed&&<figure className="lead-portrait">
+        <img src={gmtSmall} srcSet={gmtSmall+' 800w, '+gmtLarge+' 1600w'}
+          sizes="(max-width: 800px) min(90vw, 26rem), min(46vw, 37rem)"
+          width={800} height={800} fetchPriority="high"
+          alt="Rolex GMT-Master II with a red and blue bezel and black dial"
+          onError={()=>setPhotoFailed(true)}/>
+        <figcaption>Rolex GMT-Master II “Pepsi” <span>For illustration only</span></figcaption>
+      </figure>}
     </section>
     {fresh.length>0&&<section className="home-selection">
       <div><h2>From the new collection</h2><Link className="journal-link" to="/new">View all new watches →</Link></div>

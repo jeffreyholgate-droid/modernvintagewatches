@@ -84,7 +84,18 @@ for(const row of [...examples,...models]) for(const v of Object.values(row)){
 const define=Object.fromEntries(Object.entries(profile).map(([key,value])=>['import.meta.env.'+key,JSON.stringify(value)]));
 await build({root:project,mode:'enquiries',envFile:false,define,build:{outDir,emptyOutDir:true,sourcemap:false}});
 const assets=await readdir(join(outDir,'assets'));
-assert(assets.every(n=>/^index-[\w-]+\.(js|css)$/.test(n)), 'Unexpected chunks in the customer bundle');
+const editorial=new Map([
+  ['800','2bf378b55fa145360c1c0f4e546504e1d4ef0f558dff7f78d667f1019e7ff90f'],
+  ['1600','93de129a35d13556e88b06e58ebde6056f81968905bd814fcfff4e886a5fa04b'],
+]);
+for(const name of assets){
+  if(/^index-[\w-]+\.(js|css)$/.test(name))continue;
+  const size=/^gmt-pepsi-(800|1600)-[\w-]+\.jpg$/.exec(name)?.[1];
+  assert(size && editorial.has(size), 'Unexpected asset in the customer bundle');
+  assert.equal(sha(await readFile(join(outDir,'assets',name))),editorial.get(size),'Editorial photograph changed');
+  editorial.delete(size);
+}
+assert.equal(editorial.size,0,'Missing editorial photograph');
 const javascript=await readFile(join(outDir,'assets',assets.find(n=>n.endsWith('.js'))),'utf8');
 assert(javascript.includes(email) && javascript.includes('/collection/index.json'),'Missing enquiry config');
 assert(!/sk_(?:test|live)_|SUPABASE_SERVICE_ROLE_KEY|\/storage\/v1\/object\/sign\/|\/api\/|chronos_admin_token|mvw-admin-auth-change/.test(javascript),'Unexpected private dependency');
@@ -123,7 +134,7 @@ for(const header of headers[0].headers){
 }
 if(!profile.VITE_MVW_SELLER_NAME)headers[0].headers.push({key:'X-Robots-Tag',value:'noindex, nofollow'});
 // These files use content-derived names. Keep the HTML and catalogue fresh.
-for(const source of ['/collection/:hash([a-f0-9]{64}).:ext(jpg|jpeg|png|webp)','/assets/:asset(.*).:ext(css|js|woff2)']){
+for(const source of ['/collection/:hash([a-f0-9]{64}).:ext(jpg|jpeg|png|webp)','/assets/:asset(.*).:ext(css|js|woff2|jpg)']){
   headers.push({source,headers:[{key:'Cache-Control',value:'private, max-age=31536000, immutable'}]});
 }
 // An explicit runtime avoids the original Vercel project's retired default.

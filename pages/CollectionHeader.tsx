@@ -77,10 +77,13 @@ export function EmptyCollection({isNew=false,hasWatches,clear}:{isNew?:boolean;h
   const {available}=useNewCollection();
   return <div className="collection-empty text-center px-6">
     <h2 className="text-2xl tracking-tight">{hasWatches ? 'No watches match your search.' : isNew?'We’re checking prices and availability.':'Our pre-owned selection is being prepared.'}</h2>
-    <p className="mt-4 flex gap-5 justify-center text-sm flex-wrap">
-      {hasWatches&&<button type="button" onClick={clear} className="underline underline-offset-4">Clear search</button>}
-      {isNew||available?<Link className="underline underline-offset-4" to={isNew?'/pre-owned':'/new'}>Explore {isNew?'pre-owned':'new'} watches</Link>
-        :!hasWatches&&<Link className="underline underline-offset-4" to="/">Return home</Link>}
+    {enquiryOnly && hasWatches && <Link to="/ordering?topic=help" className="mt-4 inline-flex min-h-11 items-center px-5 py-3 bg-[#172d29] hover:bg-[#284640] text-white text-sm font-medium">
+      Ask us to find a watch
+    </Link>}
+    <p className="mt-4 flex gap-x-5 justify-center text-sm flex-wrap">
+      {hasWatches&&<button type="button" onClick={clear} className="min-h-11 underline underline-offset-4">Clear search</button>}
+      {isNew||available?<Link className="inline-flex items-center min-h-11 underline underline-offset-4" to={isNew?'/pre-owned':'/new'}>Explore {isNew?'pre-owned':'new'} watches</Link>
+        :!hasWatches&&<Link className="inline-flex items-center min-h-11 underline underline-offset-4" to="/">Return home</Link>}
     </p>
   </div>;
 }

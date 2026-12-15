@@ -75,6 +75,9 @@ test('privacy describes email and page requests and respects a separate privacy 
   const unset=checkBusinessProfile({VITE_MVW_SUPPORT_EMAIL:'bad?cc=intruder'});
   assert.doesNotMatch(guide('help',true,unset),/mailto:|intruder/);
   assert.match(guide('help',true,unset),/enquiries are currently unavailable/);
+  assert.doesNotMatch(guide('help',true,unset),/Copy email address/);
+  assert.match(guide('help'),/<button type="button"[^>]*>Copy email address<\/button>/);
+  assert.match(guide('help'),/role="status"/);
 });
 
 test('enquiry privacy identifies the trader without disclosing a separate returns location',()=>{
@@ -95,9 +98,11 @@ test('watch enquiries preserve the reference, display a copyable address and nev
   assert.equal(url.pathname,support);
   assert.deepEqual([...url.searchParams],[['subject','MVW enquiry — A & B · Ref. 01/02#3']]);
   assert.match(html,/>help@fixture-shop.uk</);
+  assert.match(html,/<button type="button"[^>]*>Copy email address<\/button>/);
+  assert.match(html,/role="status"/);
   assert.match(html,/href="\/ordering\?topic=privacy"/);
   assert.doesNotMatch(html,/preview|checkout|refund|delivery|<form|<input|<textarea/i);
   for(const address of [null,'bad?bcc=intruder']){
-    assert.doesNotMatch(render(address),/mailto:|intruder|Enquire about this watch/);
+    assert.doesNotMatch(render(address),/mailto:|intruder|Enquire about this watch|Copy email address/);
   }
 });

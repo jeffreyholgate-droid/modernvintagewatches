@@ -6,6 +6,7 @@ import type {BusinessProfile} from '../lib/business-profile.js';
 import {enquiryOnly} from '../lib/release-mode.js';
 import {SellerDetails} from './SellerFooter.js';
 import CancellationCopy from './CancellationCopy.js';
+import CopyEmail from './CopyEmail.js';
 export {supportEmail} from '../lib/business-profile.js';
 
 const previewPages = [
@@ -66,6 +67,7 @@ function EnquiryInformation({topic,profile,available}:GuideContent) {
       <h2 className={heading}>Tell us what you’re looking for</h2>
       {support ? <p className={body}>Email <Mailbox email={support}/> with the model or a link to the watch. If you have a reference number, include it so we can distinguish between similar versions.</p>
         : <p className={body}>Email enquiries are currently unavailable.</p>}
+      {support && <CopyEmail address={support}/>}
       <p className={body}>If you haven’t settled on a model, tell us which details matter to you. Case size, dial colour and a preference for a bracelet or strap are useful starting points.</p>
       {seller && <address className={body+' not-italic break-words'}><SellerDetails seller={seller}/></address>}
     </section>

@@ -14,6 +14,8 @@ The private shop still supports the studio, sourcing tools and sandbox orders. T
 
 ## Release and rollback
 
+The homepage photograph is illustrative and has no stock record, price or product link. It shows a red and blue GMT-Master II, photographed by [sum sum on Pexels](https://www.pexels.com/photo/close-up-of-luxury-stainless-steel-gmt-watch-38796259/) under the [Pexels licence](https://www.pexels.com/license/). The two JPEGs in `pages/editorial` are the 800 and 1600 pixel downloads from the photographer’s image host. They stay separate from the collection. The build checks both file digests. Preserve the caption and avoid implying endorsement, availability or a dealer relationship.
+
 Use the [offline verification procedure](enquiry-preflight.md) before switching domains. The package command is `pnpm check:enquiries`. Keep the customer review link private until the owner approves the exact checked release.
 
 Build the final customer package with `VERCEL_ENV=production` in the local build process to enforce complete seller details. This flag validates the local build only. A review without an identity has a noindex header and must stay protected. Keep deployment authority separate. Do not treat the absence of a noindex header as authorisation to publish.
