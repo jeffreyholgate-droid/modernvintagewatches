@@ -3,13 +3,22 @@
 ## Review a draft
 
 1. Open **Admin → Orders** and choose **Refresh**. The view shows up to 50 recent orders. Match the full order ID, test amount and state to the record you intend to review.
-2. Expand **Customer update · Sandbox draft**. Read the status and the separate operator check. This screen reflects the last saved order snapshot. It does not query the seller or Stripe again.
+2. Expand **Customer update · Sandbox draft and handover**. Review the current draft and work through **Operator handover**. This screen reflects the last saved order snapshot. Opening the panel never queries the seller or Stripe.
 3. If you need a local copy for a test rehearsal, select **Download sandbox draft (.txt)**. Open the file and check its subject and amounts against the order. Keep the file private. Never send a sandbox draft to a customer.
 4. Refresh after any status change. Reopen the draft and check the new subject before saving another file. Older downloads stay on your device and do not update.
 
 The draft is generated entirely in the browser. It sends no email and never reserves an item, captures a payment, records fulfilment, creates a refund or calls a provider. It uses the first 12 hexadecimal characters of the order ID as a short display reference. Use the full internal ID for reconciliation. The display reference is neither an access credential nor proof of identity.
 
 The file includes UK-local checkout creation time, any saved operation time, the current stage, one selling price per watch and the original GBP total. Only the confirmed refund stage includes a refunded amount. The file intentionally omits seller titles, item IDs, costs, margins, sources, payment identifiers, customer details and operator notes. Missing or inconsistent amounts, unsupported stages and sessions without a linked Stripe test identifier disable export.
+
+## Hand an order to another operator
+
+1. Work with test orders only. Rehearse the checks without contacting anyone, buying a watch or arranging delivery. Never treat a tick as authorisation for an action.
+2. Verify each line against the test checkout. A recorded payment acknowledges the order. Sourcing and inspection are separate milestones. A sourcing hold alone does not establish a purchase.
+3. Check the recorded refund reason against the case before reviewing the draft. A request can identify an unavailable watch or a cancellation. Other reasons stay out of the draft. A request neither initiates nor proves a refund. **Check refund in Stripe** reconciles the result against the original payment. The final stage records completion without a reason, so the final draft states only the outcome and amount.
+4. Keep the full order ID, current stage, evidence location, unresolved issues, next action, responsible operator and next review time in a secure internal record. Leave card data, access tokens and personal details out. The next operator should refresh and check the saved stage independently.
+
+Ticks are temporary and local to one order. **Clear ticks** starts the rehearsal again. Refreshing, leaving the page or moving to a different stage resets the checks. They are excluded from the download and never advance the order. The interface does not keep a shared handover log.
 
 ## When to stop
 

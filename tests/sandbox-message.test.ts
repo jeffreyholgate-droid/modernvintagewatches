@@ -17,7 +17,8 @@ const order={
   checkoutKey:'test-key', email:'private@example.test', receipt:'InternalToken',
 };
 function state(state:NonNullable<Parameters<typeof sandboxMessage>[0]['operation']>['state']){
-  return {...order,operation:{state,revision:3,updatedAt:'2026-05-02T09:45:00Z',refundReason:'cost_changed'}};
+  return {...order,operation:{state,revision:3,updatedAt:'2026-05-02T09:45:00Z',
+    refundReason:state==='refund_requested'?'cost_changed' as const:null}};
 }
 test('sandbox draft displays an order snapshot without exposing provider, supplier or customer fields',()=>{
   const draft=sandboxMessage(order);
@@ -28,6 +29,8 @@ test('sandbox draft displays an order snapshot without exposing provider, suppli
   assert.match(draft.message,/Watch 2 · £34.56/);
   assert.match(draft.message,/Original checkout total · £1,234.56/);
   assert.match(draft.message,/21:11/); // London summer time
+  assert.match(draft.message,/Order received · Test payment recorded/);
+  assert.match(draft.message,/haven’t yet secured/);
   assert.doesNotMatch(JSON.stringify(draft),/example.test|private|secret|test-key|donotexport|cs_test|98765|script|111122223333|InternalToken/i);
 });
 test('only confirmed refunds show a refund amount, pending requests and other stages remain distinct',()=>{
@@ -67,7 +70,31 @@ test('download is a local plain-text draft and never includes operator instructi
   assert.ok(data);
   assert.equal(decodeURIComponent(data[1]),draft.message);
   assert.ok(!draft.message.includes(draft.operator));
+  assert.equal(html.match(/type="checkbox"/g)?.length,draft.checks.length);
+  assert.match(html,/Operator handover/);
+  assert.match(html,/Check refund in Stripe/);
+  for(const check of draft.checks)assert.ok(!draft.message.includes(check));
   assert.doesNotMatch(html,/mailto:|private@|cs_test|https?:/);
   const invalid=renderToStaticMarkup(createElement(OrderMessage,{order:{...input,stripeSessionId:null}}));
-  assert.doesNotMatch(invalid,/download=|href=/);
+  assert.doesNotMatch(invalid,/download=|href=|type="checkbox"/);
+});
+
+test('only recorded refund reasons select outcome copy and the confirmed stage never infers the cause',()=>{
+  const input=state('refund_requested');
+  for(const refundReason of ['source_unavailable','customer_cancelled','other','cost_changed',null] as const){
+    const draft=sandboxMessage({...input,operation:{...input.operation,refundReason}});
+    assert.ok(draft);
+    assert.match(draft.message,/refund is not yet confirmed/);
+    assert.doesNotMatch(draft.message,/Confirmed test refund|cost_changed|source_unavailable|customer_cancelled|supplier|cost change/i);
+    assert.equal(draft.message.includes('couldn’t source'),refundReason==='source_unavailable');
+    assert.equal(draft.message.includes('recorded your cancellation'),refundReason==='customer_cancelled');
+  }
+  const closed=sandboxMessage(state('refunded'));
+  assert.ok(closed);
+  assert.doesNotMatch(closed.message,/couldn’t source|cancellation|refund requested/i);
+  assert.match(closed.checks.join(' '),/Do not issue another refund/);
+  const sourced=sandboxMessage(state('sourced'));
+  assert.ok(sourced);
+  assert.match(sourced.message,/Inspection is still to come/);
+  assert.match(sourced.checks.join(' '),/only if every watch passes/);
 });

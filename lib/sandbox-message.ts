@@ -1,4 +1,4 @@
-import type { OperationState } from '../api/_lib/order-operations.js';
+import type { OperationState, RefundReason } from '../api/_lib/order-operations.js';
 import { formatPence } from './cart-pricing.js';
 
 // A deliberately small input surface. No seller text, addresses or payment
@@ -10,7 +10,7 @@ type OrderSnapshot = {
   currency:string;
   totalPence:number;
   stripeSessionId:string|null;
-  operation:{state:OperationState;revision:number;updatedAt:string}|null;
+  operation:{state:OperationState;revision:number;updatedAt:string;refundReason?:RefundReason|null}|null;
   lines:ReadonlyArray<{itemId:string;amountPence:number}>;
 };
 
@@ -37,8 +37,8 @@ const prepayment = {
 
 const paid = {
   awaiting_source:{
-    subject:'Payment recorded',
-    update:'We’ve recorded the payment. We still need to confirm availability with the seller before we can source your order.',
+    subject:'Order received · Test payment recorded',
+    update:'Thank you for your order. We’ve recorded your test payment. We still need to confirm availability with the seller. We haven’t yet secured your order or arranged dispatch.',
     operator:'Check the current payment, refund history and seller offer. Do not promise availability.',
   },
   purchase_in_progress:{
@@ -47,8 +47,8 @@ const paid = {
     operator:'Check every watch separately. If only part of the order was bought, stop here and reconcile each line.',
   },
   sourced:{
-    subject:'Purchase recorded',
-    update:'We’ve sourced your order. We’ll check the watch details, condition and included accessories before dispatch.',
+    subject:'Your order has been sourced',
+    update:'We’ve recorded the purchase of every watch in your order. Inspection is still to come. We’ll compare the details, condition and included accessories with the listing before dispatch.',
     operator:'Check each watch in person. Stop on a discrepancy and record the evidence before deciding what to do.',
   },
   inspected:{
@@ -63,15 +63,48 @@ const paid = {
   },
   refund_requested:{
     subject:'Refund requested',
-    update:'We’ve recorded a request for a full refund. We’re waiting for confirmation that the refund has completed.',
+    update:'We’ve recorded a request for a full refund. The refund is not yet confirmed.',
     operator:'A request is an internal hold. Check Stripe separately. Never repeat a refund just because confirmation is pending.',
   },
   refunded:{
     subject:'Full refund confirmed',
-    update:'The full test payment has been refunded. The order is closed.',
+    update:'The full test payment has been refunded. We won’t dispatch this order.',
     operator:'Verify the refund against the original transaction. Keep the watches off sale pending a fresh review.',
   },
 } satisfies Record<OperationState,StageCopy>;
+
+// Only a refund request carries a reason. A later reconciliation records
+// completion without that reason, so never infer it from the previous screen.
+function requestCopy(reason:RefundReason|null|undefined):StageCopy {
+  const draft=paid.refund_requested;
+  if(reason==='source_unavailable')return {...draft,
+    subject:'Unable to source your order · Refund requested',
+    update:'We couldn’t source your order as listed. We won’t substitute another watch. '+draft.update};
+  if(reason==='customer_cancelled')return {...draft,
+    subject:'Cancellation received · Refund requested',
+    update:'We’ve recorded your cancellation. '+draft.update};
+  // A supplier price change and unclassified reasons remain private.
+  return draft;
+}
+
+const handover = {
+  pending_payment:['Confirm whether the reservation is still active. Hold sourcing until payment is verified.'],
+  payment_review:['Keep evidence of any conflicting amounts, failed attempts or disputes in a secure case record.'],
+  expired:['Check the reservation was released. Recheck stock and price before a new checkout.'],
+  awaiting_source:['Compare every eBay offer, condition, accessories and delivered cost with the saved order.',
+    'If any watch is unavailable, confirm nothing was bought before recording a full refund request.'],
+  purchase_in_progress:['Identify who holds the sourcing task and what has already been bought. Avoid a second purchase.',
+    'Release the hold only if nothing was bought. Record purchase only when every line is accounted for.'],
+  sourced:['Match each watch and its accessories to the original listing. Record condition and authenticity checks securely.',
+    'Keep any discrepancy on hold. Record inspection only if every watch passes.'],
+  inspected:['Check for payment changes, cancellation or a return request before any handover.',
+    'Match every parcel to its order. Verify the value covered and keep the carrier receipt.'],
+  dispatched:['Check tracking for delays or loss. Record delivery evidence separately and flag unresolved cases.'],
+  refund_requested:['Match the recorded reason to the case. Confirm no watch was bought or dispatched.',
+    'Use Check refund in Stripe to reconcile. Keep pending, partial or failed refunds on hold.'],
+  refunded:['Match the full refunded amount with Stripe Sandbox. Do not issue another refund.',
+    'Confirm no sourcing or dispatch task remains open. Review inventory separately before any relisting.'],
+} satisfies Record<Stage,string[]>;
 
 const dates = new Intl.DateTimeFormat('en-GB',{
   timeZone:'Europe/London',dateStyle:'long',timeStyle:'short',
@@ -101,7 +134,8 @@ export function sandboxMessage(order:OrderSnapshot) {
     stage=order.status as keyof typeof prepayment;
   }
 
-  const {subject,update,operator}:StageCopy = {...prepayment,...paid}[stage];
+  const {subject,update,operator}:StageCopy = stage==='refund_requested'
+    ? requestCopy(op?.refundReason) : {...prepayment,...paid}[stage];
   const ref='MVW-'+order.id.replaceAll('-','').slice(0,12).toUpperCase();
   const total=formatPence(order.totalPence);
   const message=[
@@ -121,5 +155,11 @@ export function sandboxMessage(order:OrderSnapshot) {
     '',
     'For internal review only. This draft is not a receipt or a contract.',
   ].join('\n');
-  return {message,operator,fileName:ref+'-sandbox-'+stage+'.txt'};
+  const checks=[
+    'Refresh first. Match the full order ID, each line and the total to the original test checkout.',
+    operator,
+    ...handover[stage],
+    'Log the evidence, any unresolved issue, the next action and who owns it in a secure handover record.',
+  ];
+  return {message,operator,checks,fileName:ref+'-sandbox-'+stage+'.txt'};
 }
