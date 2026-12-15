@@ -230,3 +230,18 @@ test('retry of a completed session opens payment verification without starting a
     new Response(JSON.stringify({ id: 'cs_test_fixture', status: 'complete' })), storage());
   assert.equal(result, '/#/checkout/success?session_id=cs_test_fixture');
 });
+
+test('checkout status never retrieves live sessions or uses live credentials', async t => {
+  const previous = process.env.STRIPE_SECRET_KEY;
+  t.after(() => {
+    if (previous === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = previous;
+  });
+  for (const [id, expected] of [['cs_live_candidate', 400], ['cs_unknown', 400], ['cs_test_fixture', 503]] as const) {
+    process.env.STRIPE_SECRET_KEY = 'sk_live_fake';
+    const res = { statusCode: 0, body: {} as any, setHeader() {}, end(text: string) { this.body = JSON.parse(text); } };
+    await checkoutHandler({ method: 'GET', url: '/api/checkout?session_id=' + id }, res);
+    assert.equal(res.statusCode, expected);
+    assert.equal(res.body.error, expected === 400 ? 'INVALID_SESSION' : 'CHECKOUT_UNAVAILABLE');
+  }
+});

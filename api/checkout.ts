@@ -19,14 +19,14 @@ export default async function handler(req: any, res: any) {
     // Existing payments remain verifiable even while new checkout is disabled.
     if (req.method === 'GET') {
       const sessionId = new URL(req.url || '/', 'https://local.invalid').searchParams.get('session_id');
-      if (!sessionId || !/^cs_(?:test_|live_)?[A-Za-z0-9]+$/.test(sessionId) || sessionId.length > 256) {
+      if (!sessionId || !/^cs_test_[A-Za-z0-9]+$/.test(sessionId) || sessionId.length > 256) {
         return json(res, 400, { error: 'INVALID_SESSION' });
       }
-      if (!process.env.STRIPE_SECRET_KEY) return json(res, 503, { error: 'CHECKOUT_UNAVAILABLE' });
+      if (!process.env.STRIPE_SECRET_KEY || !/^(?:sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY)) return json(res, 503, { error: 'CHECKOUT_UNAVAILABLE' });
       const Stripe = (await import('stripe')).default;
       const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
       const session = await stripe.checkout.sessions.retrieve(sessionId);
-      if (session.metadata?.checkout_origin !== CHECKOUT_MARKER || !session.metadata?.order_id) {
+      if (session.id !== sessionId || session.livemode !== false || session.metadata?.checkout_origin !== CHECKOUT_MARKER || !session.metadata?.order_id) {
         return json(res, 404, { error: 'SESSION_NOT_FOUND' });
       }
       const order = await getOrderById(session.metadata.order_id);

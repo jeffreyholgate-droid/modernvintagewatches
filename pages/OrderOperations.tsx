@@ -55,11 +55,29 @@ export function OrderOperations({ order, onChange }: { order: AdminOrderSummary;
   const [reason, setReason] = useState<RefundReason>('source_unavailable');
   const [sources, setSources] = useState<Record<string, SourceCheck>>({});
 
+  const [review, setReview] = useState<{ receipt: string; expiresAt: number; exception: boolean; revision: number } | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const checked = review?.revision === revision ? review : null;
+
+  React.useEffect(() => {
+    if (!checked) return;
+    const timeout = window.setTimeout(() => {
+      setReview(null);
+      setAcknowledged(false);
+      setMessage('Payment review expired. Check Stripe again before proceeding.');
+    }, Math.max(0, checked.expiresAt - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [checked]);
+
   async function run(action: Parameters<typeof manageOrder>[1]) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    setMessage('');
+    if (action.action !== 'check_source') {
+      setReview(null);
+      setAcknowledged(false);
+      setMessage('');
+    }
     setError('');
     try {
       const result = await manageOrder(order.id, action);
@@ -68,14 +86,24 @@ export function OrderOperations({ order, onChange }: { order: AdminOrderSummary;
         setSources(previous => ({ ...previous, [action.itemId]: source }));
       }
       if (refund) {
-        setMessage(refund.complete ? 'Stripe confirmed the full test refund.'
-          : `Stripe confirmed ${formatPence(refund.succeededPence)} of ${formatPence(order.totalPence)} refunded.${refund.pending ? ' A refund is pending.' : ''}${refund.needsAttention ? ' Check the refund history in Stripe.' : ''}`);
+        const review = result.review;
+        if (review) {
+          setReview({ ...review, revision, exception: refund.needsAttention });
+          setMessage(refund.needsAttention
+            ? 'A test refund failed or was cancelled. Check the payment and the reason for the refund in Stripe before proceeding.'
+            : 'Stripe confirms the full test payment. No refunds or disputes were found. Check again if anything changes.');
+        } else {
+          setMessage(refund.complete ? 'Stripe confirmed the full test refund. Do not buy or send the watch.'
+            : `Stripe confirmed ${formatPence(refund.succeededPence)} of ${formatPence(order.totalPence)} refunded.${refund.pending ? ' A refund is pending.' : ''}${refund.needsAttention ? ' Check the refund history in Stripe.' : ''} Keep this order on hold.`);
+        }
       }
       if (operation) onChange(operation);
     } catch (caught) {
       const code = caught instanceof Error ? caught.message : '';
       setError(code === 'OPERATION_CHANGED' ? 'Another admin changed this order. Refresh before continuing.'
         : code === 'PAYMENT_ALREADY_REFUNDING' ? 'Stripe shows a refund or a pending refund. Review the payment in Stripe.'
+        : code === 'PAYMENT_DISPUTED' ? 'Stripe has flagged a payment dispute. Stop fulfilment and review it in Stripe.'
+        : code === 'PAYMENT_REVIEW_REQUIRED' ? 'Check this payment in Stripe again and review any previous refund attempts before continuing.'
         : code === 'REFUND_EVIDENCE_INVALID' ? 'Stripe did not return matching refund evidence. Review the payment in Stripe.'
         : 'The order action could not be completed. Refresh to confirm the current state before retrying.');
     } finally {
@@ -102,11 +130,25 @@ export function OrderOperations({ order, onChange }: { order: AdminOrderSummary;
       <p>{order.operation?.refundReason && reasons[order.operation.refundReason]}. Review this payment in Stripe Sandbox and reconcile the full refund here.</p>
       <button disabled={busy} className="underline disabled:opacity-50" onClick={() => run({ action: 'check_refund', revision })}>Check refund in Stripe</button>
     </div>}
+    {(state === 'inspected' || state === 'purchase_in_progress') && <div className="space-y-2">
+      <p>{state === 'inspected' ? 'Check payment before handing the parcel to the carrier. Record dispatch immediately after handover.' :
+        'If time has passed since starting sourcing, recheck the payment before purchasing.'}</p>
+      <button disabled={busy} type="button" className="underline disabled:opacity-50"
+        onClick={() => run({ action: 'check_refund', revision })}>Check payment in Stripe</button>
+    </div>}
+    {checked?.exception && <label className="flex gap-2 items-start">
+      <input type="checkbox" checked={acknowledged} disabled={busy}
+        onChange={event => setAcknowledged(event.target.checked)}/>
+      I reviewed the failed or cancelled refund in Stripe and confirmed the customer still wants this order.
+    </label>}
     <div className="flex flex-wrap items-center gap-4">
-      {transitions[state].map(({ action, label, confirm }) =>
-        <button key={action} disabled={busy} className="underline disabled:opacity-50"
-          onClick={() => window.confirm(confirm) && run({ action, revision })}>{label}</button>
-      )}
+      {transitions[state].map(({ action, label, confirm }) => {
+        const guarded = action === 'purchase_in_progress' || action === 'dispatched';
+        return <button key={action} disabled={busy || (action === 'dispatched' && !checked) ||
+            (guarded && !!checked?.exception && !acknowledged)} className="underline disabled:opacity-50"
+          onClick={() => window.confirm(confirm) && run({ action, revision,
+            ...(guarded && checked ? { receipt: checked.receipt, acknowledged } : {}) })}>{label}</button>;
+      })}
       {state === 'awaiting_source' && <>
         <button disabled={busy} className="underline disabled:opacity-50"
           onClick={() => run({ action: 'check_refund', revision })}>Check Stripe for refunds</button>

@@ -1,7 +1,7 @@
 import { json, methodNotAllowed, readJson } from './_lib/respond.js';
 import { requireAdmin } from './_lib/auth.js';
 import { getOrderById, listRecentOrders, OrderError } from './_lib/orders.js';
-import { checkSource, getOperations, inspectSandboxRefund, recordOperation, refundReasons } from './_lib/order-operations.js';
+import { checkSource, getOperations, inspectSandboxRefund, paymentReview, verifyFulfilmentPayment, recordOperation, refundReasons } from './_lib/order-operations.js';
 import { EbayClient } from '../server/ebay.js';
 
 const operatorActions = ['purchase_in_progress', 'awaiting_source', 'sourced', 'inspected',
@@ -27,7 +27,8 @@ export default async function handler(req: any, res: any) {
     })) });
   } catch (error) {
     if (error instanceof OrderError) {
-      if (['OPERATION_CHANGED', 'OPERATION_NOT_ALLOWED', 'REFUND_EVIDENCE_INVALID', 'PAYMENT_ALREADY_REFUNDING'].includes(error.code)) {
+      if (['OPERATION_CHANGED', 'OPERATION_NOT_ALLOWED', 'REFUND_EVIDENCE_INVALID', 'PAYMENT_ALREADY_REFUNDING',
+        'PAYMENT_DISPUTED', 'PAYMENT_REVIEW_REQUIRED'].includes(error.code)) {
         return json(res, 409, { error: error.code });
       }
       if (error.code === 'INVALID_ORDER') return json(res, 400, { error: 'INVALID_ORDER' });
@@ -64,25 +65,29 @@ async function manageOrder(req: any, res: any) {
   }
 
   if (revision !== (current?.revision ?? 0)) throw new OrderError('OPERATION_CHANGED');
-  if (action === 'check_refund' || action === 'purchase_in_progress') {
+  if (action === 'check_refund' || action === 'purchase_in_progress' || action === 'dispatched') {
     const state = current?.state ?? 'awaiting_source';
-    if (state !== 'awaiting_source' && !(action === 'check_refund' && state === 'refund_requested')) {
+    if ((action === 'purchase_in_progress' && state !== 'awaiting_source') ||
+        (action === 'dispatched' && state !== 'inspected') ||
+        (action === 'check_refund' && !['awaiting_source', 'purchase_in_progress', 'inspected', 'refund_requested'].includes(state))) {
       throw new OrderError('OPERATION_NOT_ALLOWED');
     }
     const key = process.env.STRIPE_SECRET_KEY?.trim();
     if (!key || !/^(?:sk|rk)_test_/.test(key)) return json(res, 503, { error: 'STRIPE_SANDBOX_UNAVAILABLE' });
     const Stripe = (await import('stripe')).default;
     const stripe = new Stripe(key, { timeout: 10000, maxNetworkRetries: 0 });
-    const refund = await inspectSandboxRefund(order, {
-      retrieveSession: id => stripe.checkout.sessions.retrieve(id),
+    const inspection = await inspectSandboxRefund(order, {
+      retrieveSession: id => stripe.checkout.sessions.retrieve(id, { expand: ['payment_intent.latest_charge'] }),
       listRefunds: id => stripe.refunds.list({ payment_intent: id, limit: 100 }),
     });
     if (action === 'check_refund') {
+      const refund = inspection.summary;
       const operation = refund.complete && state === 'refund_requested'
         ? await recordOperation(orderId, revision, 'refunded', null) : current;
-      return json(res, 200, { refund, operation });
+      const review = state === 'refund_requested' ? null : paymentReview(inspection, revision);
+      return json(res, 200, { refund, operation, review });
     }
-    if (refund.pending || refund.succeededPence > 0) throw new OrderError('PAYMENT_ALREADY_REFUNDING');
+    verifyFulfilmentPayment(inspection, revision, action, body.receipt, body.acknowledged);
   }
 
   return json(res, 200, {

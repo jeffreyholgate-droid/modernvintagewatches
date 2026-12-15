@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import type Stripe from 'stripe';
 import type { Order } from '../api/_lib/orders.js';
 import { CHECKOUT_MARKER } from '../api/_lib/checkout.js';
-import { checkSource, inspectSandboxRefund } from '../api/_lib/order-operations.js';
+import { checkSource, inspectSandboxRefund, paymentReview, verifyFulfilmentPayment } from '../api/_lib/order-operations.js';
 
 const order: Order = {
   id: '11111111-1111-4111-8111-111111111111', checkoutKey: '22222222-2222-4222-8222-222222222222',
@@ -80,28 +80,96 @@ test('eBay lookup separates uncertain provider evidence and unavailable stock, p
   assert.equal((await checkSource(line, async () => { throw new Error('provider timeout'); })).status, 'unknown');
 });
 
+const charge = {
+  id: 'ch_test', payment_intent: 'pi_test', livemode: false, paid: true, captured: true,
+  currency: 'gbp', amount: order.totalPence, amount_captured: order.totalPence, status: 'succeeded',
+  disputed: false, amount_refunded: 0,
+} as Stripe.Charge;
+const intent = {
+  id: 'pi_test', livemode: false, status: 'succeeded', currency: 'gbp',
+  amount: order.totalPence, amount_received: order.totalPence, latest_charge: charge,
+} as Stripe.PaymentIntent;
 const session = {
   id: 'cs_test_paid', livemode: false, mode: 'payment', status: 'complete',
-  payment_status: 'paid', currency: 'gbp', amount_total: order.totalPence, payment_intent: 'pi_test',
+  payment_status: 'paid', currency: 'gbp', amount_total: order.totalPence, payment_intent: intent,
   metadata: { order_id: order.id, checkout_origin: CHECKOUT_MARKER },
 } satisfies Awaited<ReturnType<Parameters<typeof inspectSandboxRefund>[1]['retrieveSession']>>;
 function refund(id: string, amount: number, status: string) {
-  return { id, amount, status, currency: 'gbp', payment_intent: 'pi_test' } as Stripe.Refund;
+  return { id, amount, status, currency: 'gbp', payment_intent: 'pi_test', charge: 'ch_test' } as Stripe.Refund;
 }
 
-test('refund reconciliation only marks a linked order fully refunded at the complete succeeded amount', async () => {
-  const get = (data: Stripe.Refund[], has_more = false, payment: Awaited<ReturnType<Parameters<typeof inspectSandboxRefund>[1]['retrieveSession']>> = session) => inspectSandboxRefund(order, {
-    retrieveSession: async () => payment,
+function inspect(data: Stripe.Refund[], options: {
+  page?: boolean; charge?: Partial<Stripe.Charge>; intent?: Partial<Stripe.PaymentIntent>; live?: boolean
+} = {}) {
+  const settled = data.filter(r => r.status === 'succeeded').reduce((sum,r) => sum + r.amount, 0);
+  const latest_charge = { ...charge, amount_refunded: settled, ...options.charge };
+  return inspectSandboxRefund(order, {
+    retrieveSession: async () => ({ ...session, livemode: options.live ?? false,
+      payment_intent: { ...intent, latest_charge, ...options.intent } }),
     listRefunds: async id => {
       assert.equal(id, 'pi_test');
-      return { data, has_more, object: 'list', url: '/v1/refunds' };
+      return { data, has_more: options.page ?? false, object: 'list', url: '/v1/refunds' };
     },
   });
-  assert.deepEqual(await get([refund('re_a', 100000, 'succeeded'), refund('re_b', 200000, 'pending')]),
+}
+
+test('refund reconciliation only closes a complete, matched, settled refund', async () => {
+  const a = refund('re_a', 100000, 'succeeded'), b = refund('re_b', 200000, 'succeeded');
+  assert.deepEqual((await inspect([a, refund('re_b', 200000, 'pending')])).summary,
     { succeededPence: 100000, pending: true, needsAttention: false, complete: false });
-  assert.equal((await get([refund('re_a', 300000, 'failed')])).complete, false);
-  assert.equal((await get([refund('re_a', 100000, 'succeeded'), refund('re_b', 200000, 'succeeded')])).complete, true);
-  await assert.rejects(get([refund('re_a', 300000, 'succeeded')], true), /REFUND_EVIDENCE_INVALID/);
-  await assert.rejects(get([], false, { ...session, livemode: true }), /REFUND_EVIDENCE_INVALID/);
-  await assert.rejects(get([{ ...refund('re_a', 300000, 'succeeded'), payment_intent: 'pi_other' }]), /REFUND_EVIDENCE_INVALID/);
+  assert.equal((await inspect([refund('re_a', 300000, 'failed')])).summary.complete, false);
+  assert.equal((await inspect([a, b])).summary.complete, true);
+  assert.equal((await inspect([a, b, refund('re_c', 300000, 'failed')])).summary.complete, true);
+  await assert.rejects(inspect([a,b], { page: true }), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([], { live: true }), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([{ ...a, payment_intent: 'pi_other' }]), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([{ ...a, charge: 'ch_other' }]), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([a, a]), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([refund('re_a', 300000, 'unknown')]), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([a], {charge: {amount_refunded: 0}}), /REFUND_EVIDENCE_INVALID/);
+});
+
+test('a disputed, uncaptured or mismatched payment cannot clear fulfilment', async () => {
+  await assert.rejects(inspect([], { charge: { disputed: true } }), /PAYMENT_DISPUTED/);
+  for (const badCharge of [{ payment_intent: 'pi_other' }, { paid: false }, { captured: false }, { amount_captured: 1 },
+    { livemode: true }, { amount: 1 }, { amount_refunded: 1 }, { currency: 'usd' }]) {
+    await assert.rejects(inspect([], { charge: badCharge }), /REFUND_EVIDENCE_INVALID/);
+  }
+  for (const badIntent of [{ amount_received: 1 }, { latest_charge: 'ch_only_id' }, { livemode: true },
+    { latest_charge: null }, { currency: 'usd' }]) {
+    await assert.rejects(inspect([], { intent: badIntent }), /REFUND_EVIDENCE_INVALID/);
+  }
+});
+
+test('sourcing and dispatch recheck payment, including previously failed or cancelled attempts', async t => {
+  const secret = process.env.ADMIN_JWT_SECRET;
+  process.env.ADMIN_JWT_SECRET = 'fixture-only';
+  t.after(() => {
+    if (secret === undefined) delete process.env.ADMIN_JWT_SECRET;
+    else process.env.ADMIN_JWT_SECRET = secret;
+  });
+  const now = 1_800_000_000_000;
+  const clean = await inspect([]);
+  const receipt = paymentReview(clean, 3, now)!.receipt;
+  verifyFulfilmentPayment(clean, 0, 'purchase_in_progress', undefined, false);
+  verifyFulfilmentPayment(clean, 3, 'dispatched', receipt, false, now + 500);
+  for (const changed of [undefined, 'bad', receipt + '0']) {
+    assert.throws(() => verifyFulfilmentPayment(clean, 3, 'dispatched', changed, true, now), /PAYMENT_REVIEW_REQUIRED/);
+  }
+  assert.throws(() => verifyFulfilmentPayment(clean, 4, 'dispatched', receipt, true, now), /PAYMENT_REVIEW_REQUIRED/);
+  assert.throws(() => verifyFulfilmentPayment(clean, 3, 'dispatched', receipt, true, now + 600000), /PAYMENT_REVIEW_REQUIRED/);
+  for (const action of ['purchase_in_progress', 'dispatched'] as const) {
+    for (const status of ['pending', 'requires_action', 'succeeded']) {
+      const blocked = await inspect([refund('re_a', 10000, status)]);
+      assert.equal(paymentReview(blocked, 3), null);
+      assert.throws(() => verifyFulfilmentPayment(blocked, 3, action, receipt, true, now), /PAYMENT_ALREADY_REFUNDING/);
+    }
+    for (const status of ['failed', 'canceled']) {
+      const exception = await inspect([refund('re_a', 10000, status)]);
+      const reviewed = paymentReview(exception, 3, now)!.receipt;
+      assert.throws(() => verifyFulfilmentPayment(exception, 3, action, receipt, true, now), /PAYMENT_REVIEW_REQUIRED/);
+      assert.throws(() => verifyFulfilmentPayment(exception, 3, action, reviewed, false, now), /PAYMENT_REVIEW_REQUIRED/);
+      verifyFulfilmentPayment(exception, 3, action, reviewed, true, now);
+    }
+  }
 });

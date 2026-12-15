@@ -328,12 +328,15 @@ type OrderAction =
         | Exclude<OperationState, "refunded" | "refund_requested">
         | "check_refund";
       revision: number;
+      receipt?: string;
+      acknowledged?: boolean;
     };
 
 export async function manageOrder(orderId: string, action: OrderAction) {
   return request<{
     source?: SourceCheck;
     operation?: Operation;
+    review?: { receipt: string; expiresAt: number } | null;
     refund?: {
       succeededPence: number;
       pending: boolean;
