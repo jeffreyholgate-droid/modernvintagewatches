@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:enquiries": "node scripts/build-enquiries.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs"

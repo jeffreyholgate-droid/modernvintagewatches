@@ -6,6 +6,9 @@ import {
 } from '../api/_lib/orders.js';
 import { Category } from '../types.js';
 import { pricingForItem } from '../api/_lib/pricing.js';
+import { recordOperation } from '../api/_lib/order-operations.js';
+import { signAdminToken } from '../api/_lib/auth.js';
+import ordersHandler from '../api/orders.js';
 
 const pricing = pricingForItem({ priceGbp: 2500, shippingGbp: 10, category: Category.WATCH }, { marginPercent: { WATCH: 20, HANDBAG: 20, JEWELLERY: 20 } });
 const quotedLine = { itemId: 'watch-a', amountPence: pricing.retailPricePence, pricing };
@@ -45,6 +48,36 @@ test('order wrapper calls atomic reservation RPC with only expected fields', asy
   }, async () => {
     const saved = await reserveOrder({ checkoutKey, checkoutOrigin: 'https://mvw.example', lines: [{ ...quotedLine, clientTitle: 'ignored' } as any] });
     assert.deepEqual(saved, pricedOrder());
+  });
+});
+
+test('production keeps order history readable but denies every sandbox mutation before any writes', async t => {
+  const previous = process.env;
+  process.env = { ...previous, VERCEL_ENV: 'production', ADMIN_JWT_SECRET: 'order-tests-only-no-real-credentials' };
+  t.after(() => { process.env = previous; });
+  const calls: string[] = [];
+  await withDatabase(url => {
+    calls.push(url.pathname);
+    return Response.json([]);
+  }, async () => {
+    const input = { checkoutKey, checkoutOrigin: 'https://mvw.example', lines: [quotedLine] };
+    await assert.rejects(reserveOrder(input), /OPERATION_NOT_ALLOWED/);
+    await assert.rejects(reserveOrder(input, 'a'.repeat(64)), /OPERATION_NOT_ALLOWED/);
+    await assert.rejects(attachCheckoutSession(orderId, 'cs_test_abc'), /OPERATION_NOT_ALLOWED/);
+    await assert.rejects(applyStripeEvent({ eventId: 'evt_test', type: 'checkout.session.completed', orderId,
+      sessionId: 'cs_test_abc', amountTotal: 250000, currency: 'gbp', paymentStatus: 'paid', livemode: false }),
+      /OPERATION_NOT_ALLOWED/);
+    await assert.rejects(recordOperation(orderId, 0, 'refund_requested', 'other'), /OPERATION_NOT_ALLOWED/);
+
+    const token = await signAdminToken({ role: 'admin' });
+    const res = { statusCode: 0, body: {}, setHeader() {}, end(text: string) { this.body = JSON.parse(text); } };
+    await ordersHandler({ method: 'POST', headers: { authorization: 'Bearer ' + token },
+      body: { orderId, action: 'refund_requested', revision: 0, reason: 'other' } }, res);
+    assert.equal(res.statusCode, 503);
+    assert.deepEqual(res.body, { error: 'ORDERS_UNAVAILABLE' });
+    assert.deepEqual(calls, []);
+    assert.deepEqual(await listRecentOrders(), []);
+    assert.deepEqual(calls, ['/rest/v1/rpc/mvw_list_recent_orders']);
   });
 });
 

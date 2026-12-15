@@ -3,15 +3,22 @@ import {Link, useSearchParams} from 'react-router-dom';
 import {useNewCollection} from '../lib/new-collection.js';
 import {publicBusiness} from '../lib/public-business.js';
 import type {BusinessProfile} from '../lib/business-profile.js';
+import {enquiryOnly} from '../lib/release-mode.js';
 import {SellerDetails} from './SellerFooter.js';
 import CancellationCopy from './CancellationCopy.js';
 export {supportEmail} from '../lib/business-profile.js';
 
-const pages = [
+const previewPages = [
   {key:'ordering', label:'How ordering works', to:'/ordering'},
   {key:'returns', label:'Returns and refunds', to:'/ordering?topic=returns'},
   {key:'privacy', label:'Privacy and storage', to:'/ordering?topic=privacy'},
   {key:'help', label:'Help and contact', to:'/ordering?topic=help'},
+] as const;
+
+const enquiryPages = [
+  {key:'ordering', label:'Watch sourcing', to:'/ordering'},
+  {key:'help', label:'Contact us', to:'/ordering?topic=help'},
+  {key:'privacy', label:'Privacy', to:'/ordering?topic=privacy'},
 ] as const;
 
 const link = 'underline underline-offset-4 decoration-stone-400 hover:decoration-black';
@@ -20,6 +27,61 @@ const heading = 'font-serif text-xl tracking-tight';
 
 function Mailbox({email}:{email:string}) {
   return <a className={link+' break-all'} href={'mailto:'+email}>{email}</a>;
+}
+
+type GuideContent = {topic:string; profile:BusinessProfile; available:boolean};
+
+function EnquiryInformation({topic,profile,available}:GuideContent) {
+  const {support,seller}=profile;
+  const privacy=profile.privacy ?? support;
+  if(topic==='privacy') return <>
+    <section className="space-y-3">
+      <h2 className={heading}>Your email enquiry</h2>
+      <p className={body}>An enquiry link opens a draft in your email app. If you choose a watch, the subject includes the model and any reference shown. You can edit the draft before sending it.</p>
+      <p className={body}>Modern Vintage Watches uses your email address, any name you provide and the contents of your message to answer your enquiry.{support?.endsWith('@gmail.com') && <> Our mailbox is hosted by <a className={link} href="https://policies.google.com/privacy">Google</a>.</>} Please leave out payment details, identity documents and your home address.</p>
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>When you browse</h2>
+      <p className={body}>Vercel hosts our pages and watch photographs. Your browser sends your IP address and browser details when it requests these files. If it loads fonts or icons from Google or Cloudflare, those providers also receive the request.</p>
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>Privacy enquiries</h2>
+      {privacy && <p className={body}>To ask about your information or request a copy, correction or deletion, email <Mailbox email={privacy}/>.</p>}
+      <p className={body}>You can also <a className={link} href="https://ico.org.uk/make-a-complaint/">raise a concern with the Information Commissioner’s Office</a>.</p>
+    </section>
+  </>;
+
+  if(topic==='help') return <>
+    <section className="space-y-3">
+      <h2 className={heading}>Tell us what you’re looking for</h2>
+      {support ? <p className={body}>Email <Mailbox email={support}/> with the model or a link to the watch. If you have a reference number, include it so we can distinguish between similar versions.</p>
+        : <p className={body}>Email enquiries are currently unavailable.</p>}
+      <p className={body}>If you haven’t settled on a model, tell us which details matter to you. Case size, dial colour and a preference for a bracelet or strap are useful starting points.</p>
+      {seller && <address className={body+' not-italic break-words'}><SellerDetails seller={seller}/></address>}
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>Before sending</h2>
+      <p className={body}>We only take enquiries. Please keep payment details and personal documents out of your message. Read <Link className={link} to="/ordering?topic=privacy">how we use your information</Link>.</p>
+    </section>
+  </>;
+
+  return <>
+    <section className="space-y-3">
+      <h2 className={heading}>Finding a particular watch</h2>
+      <p className={body}>We look for watches offered by UK jewellers and sellers on eBay. If a particular model catches your eye, tell us which reference or features you’d like us to look for.</p>
+      <p className={body}>The watches shown are examples and availability can change. An enquiry doesn’t reserve a watch. We don’t accept orders or payments on this site.</p>
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>Reading the photographs</h2>
+      <p className={body}>For pre-owned watches, look closely at the seller’s original photographs. Where we show a studio portrait, compare it with the original for signs of wear on the bezel, lugs and bracelet.</p>
+      {available && <p className={body}>Stock photographs in the new collection illustrate the model. They don’t identify an individual watch or confirm availability.</p>}
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>Make an enquiry</h2>
+      {support ? <p className={body}>Use the enquiry link on a watch page or email <Mailbox email={support}/>. Include the reference if you know it and any questions about the watch.</p>
+        : <p className={body}>Email enquiries are currently unavailable.</p>}
+    </section>
+  </>;
 }
 
 function Support({profile}:{profile:BusinessProfile}) {
@@ -140,7 +202,29 @@ function HelpGuide({profile}:{profile:BusinessProfile}) {
   </>;
 }
 
+function PreviewInformation({topic,profile,available}:GuideContent) {
+  return <>
+    <p className="bg-[#f6f3ed] px-5 py-4 text-sm leading-6 text-stone-800">
+      {topic==='returns'
+        ? 'Private preview. This guide covers general UK consumer rights and MVW’s planned returns service. We take no real orders or payments. Please do not post anything.'
+        : 'Private preview. Orders are closed. If you try the Stripe test checkout, use test details only.'}
+    </p>
+    {topic==='returns'?<ReturnsGuide profile={profile}/>:topic==='privacy'?<PrivacyGuide profile={profile}/>:topic==='help'?<HelpGuide profile={profile}/>:<OrderingGuide available={available}/>}
+  </>;
+}
+
+export function EnquiryGuide({profile=publicBusiness}:{profile?:BusinessProfile}={}) {
+  return <GuideLayout profile={profile} pages={enquiryPages} Content={EnquiryInformation}/>;
+}
+
 export default function Ordering({profile=publicBusiness}:{profile?:BusinessProfile}={}) {
+  if(enquiryOnly) return <EnquiryGuide profile={profile}/>;
+  return <GuideLayout profile={profile} pages={previewPages} Content={PreviewInformation}/>;
+}
+
+function GuideLayout({profile,pages,Content}:{
+  profile:BusinessProfile; pages:typeof enquiryPages | typeof previewPages; Content:React.ComponentType<GuideContent>;
+}) {
   const {available}=useNewCollection();
   const [search] = useSearchParams();
   const page = pages.find(entry=>entry.key===search.get('topic')) ?? pages[0];
@@ -164,12 +248,7 @@ export default function Ordering({profile=publicBusiness}:{profile?:BusinessProf
           className="flex items-center min-h-11 text-sm text-stone-600 hover:text-black aria-[current=page]:font-semibold aria-[current=page]:text-black aria-[current=page]:underline underline-offset-4">{label}</Link>)}
       </nav>
       <article className="max-w-2xl space-y-9">
-        <p className="bg-[#f6f3ed] px-5 py-4 text-sm leading-6 text-stone-800">
-          {page.key==='returns'
-            ? 'Private preview. This guide covers general UK consumer rights and MVW’s planned returns service. We take no real orders or payments. Please do not post anything.'
-            : 'Private preview. Orders are closed. If you try the Stripe test checkout, use test details only.'}
-        </p>
-        {page.key==='returns'?<ReturnsGuide profile={profile}/>:page.key==='privacy'?<PrivacyGuide profile={profile}/>:page.key==='help'?<HelpGuide profile={profile}/>:<OrderingGuide available={available}/>}
+        <Content topic={page.key} profile={profile} available={available}/>
         <div className="border-t border-line pt-6 flex flex-wrap gap-5 text-sm">
           <Link to="/pre-owned" className={link}>Browse pre-owned watches</Link>
           {available && <Link to="/new" className={link}>Browse new watches</Link>}

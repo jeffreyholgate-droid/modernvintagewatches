@@ -1,5 +1,6 @@
 import { json, methodNotAllowed, readJson } from './_lib/respond.js';
 import { requireAdmin } from './_lib/auth.js';
+import { sandboxOrdersAllowed } from './_lib/checkout.js';
 import { getOrderById, listRecentOrders, OrderError } from './_lib/orders.js';
 import { getOperations, inspectSandboxRefund, paymentReview, verifyFulfilmentPayment, recordOperation, refundReasons } from './_lib/order-operations.js';
 import { EbayClient } from '../server/ebay.js';
@@ -19,7 +20,10 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'GET' && req.method !== 'POST') return methodNotAllowed(res, ['GET', 'POST']);
   if (!await requireAdmin(req, res)) return;
   try {
-    if (req.method === 'POST') return await manageOrder(req, res);
+    if (req.method === 'POST') {
+      if (!sandboxOrdersAllowed()) return json(res, 503, { error: 'ORDERS_UNAVAILABLE' });
+      return await manageOrder(req, res);
+    }
     const orders = await listRecentOrders(50);
     const operations = await getOperations(orders.map(order => order.id));
     // Omit checkout retry keys, raw events and customer information.

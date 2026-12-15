@@ -1,20 +1,21 @@
 import Home from './pages/Home';
+import { enquiryOnly } from './lib/release-mode';
 
 import React, { useSyncExternalStore } from 'react';
 import { Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
-const AdminDashboard = React.lazy(()=>import('./pages/AdminDashboard'));
-const AdminInventory = React.lazy(()=>import('./pages/AdminInventory'));
-const RetailOffers = React.lazy(()=>import('./pages/RetailOffers'));
-const VirtualStudio = React.lazy(()=>import('./pages/VirtualStudio'));
-const MattePortraits = React.lazy(()=>import('./pages/MattePortraits'));
-const CoverProofs = React.lazy(()=>import('./pages/CoverProofs'));
-const AdminOrders = React.lazy(()=>import('./pages/AdminOrders'));
+const AdminDashboard = /* @__PURE__ */ React.lazy(()=>import('./pages/AdminDashboard'));
+const AdminInventory = /* @__PURE__ */ React.lazy(()=>import('./pages/AdminInventory'));
+const RetailOffers = /* @__PURE__ */ React.lazy(()=>import('./pages/RetailOffers'));
+const VirtualStudio = /* @__PURE__ */ React.lazy(()=>import('./pages/VirtualStudio'));
+const MattePortraits = /* @__PURE__ */ React.lazy(()=>import('./pages/MattePortraits'));
+const CoverProofs = /* @__PURE__ */ React.lazy(()=>import('./pages/CoverProofs'));
+const AdminOrders = /* @__PURE__ */ React.lazy(()=>import('./pages/AdminOrders'));
 import PublicStore from './pages/PublicStore';
 import NewWatches from './pages/NewWatches';
 import './pages/collections.css';
 import PublicItem from './pages/PublicItem';
-const SettingsPage = React.lazy(()=>import('./pages/Settings'));
-const SyncStatus = React.lazy(()=>import('./pages/SyncStatus'));
+const SettingsPage = /* @__PURE__ */ React.lazy(()=>import('./pages/Settings'));
+const SyncStatus = /* @__PURE__ */ React.lazy(()=>import('./pages/SyncStatus'));
 import AdminLogin from './pages/AdminLogin';
 import Bag from './pages/Bag';
 import Ordering from './pages/Ordering';
@@ -115,11 +116,11 @@ function CustomerMenu(){
       </svg>
     </button>
     <div id="customer-links" hidden={!open} onClick={()=>setOpen(false)}>
-      <Link to="/ordering">How ordering works</Link>
+      <Link to="/ordering">{enquiryOnly?'Watch sourcing':'How ordering works'}</Link>
       <Link to="/reviews">Customer reviews</Link>
-      <Link to="/ordering?topic=returns">Returns and refunds</Link>
-      <Link to="/ordering?topic=help">Help and contact</Link>
-      <Link to="/ordering?topic=privacy">Privacy and storage</Link>
+      {!enquiryOnly && <Link to="/ordering?topic=returns">Returns and refunds</Link>}
+      <Link to="/ordering?topic=help">{enquiryOnly?'Contact us':'Help and contact'}</Link>
+      <Link to="/ordering?topic=privacy">{enquiryOnly?'Privacy':'Privacy and storage'}</Link>
     </div>
   </div>;
 }
@@ -132,7 +133,7 @@ const PublicNavigation: React.FC = () => {
   const preOwned=pathname==='/pre-owned'||pathname.startsWith('/item/');
   const newWatches=pathname==='/new'||pathname.startsWith('/new/');
   React.useEffect(()=>{
-    const title=pathname==='/ordering'? (topic==='privacy'?'Privacy':topic==='help'?'Help':topic==='returns'?'Returns':'How ordering works'):
+    const title=pathname==='/ordering'? (topic==='privacy'?'Privacy':topic==='help'?'Contact us':enquiryOnly?'Watch sourcing':topic==='returns'?'Returns':'How ordering works'):
       pathname==='/reviews'?'Customer reviews':pathname==='/bag'?'Your bag':pathname.startsWith('/checkout')?'Checkout':
       newWatches?'New watches':preOwned?'Pre-owned watches':'Watch collection';
     document.title=title+' | Modern Vintage Watches';
@@ -148,17 +149,18 @@ const PublicNavigation: React.FC = () => {
           </Link>
           <Link to="/pre-owned" className="shop-section" aria-current={preOwned?'page':undefined}>Pre-owned</Link>
           {available&&<Link to="/new" className="shop-section" aria-current={newWatches?'page':undefined}>New</Link>}
-          <Link to="/ordering" className="shop-section shop-extra">How ordering works</Link>
+          <Link to="/ordering" className="shop-section shop-extra">{enquiryOnly?'Watch sourcing':'How ordering works'}</Link>
           <Link to="/reviews" className="shop-section shop-extra">Reviews</Link>
         </div>
 
         <div className="shop-tools flex items-center gap-5">
+          {enquiryOnly ? <Link to="/ordering?topic=help" className="shop-section shop-enquire">Enquire</Link> :
           <Link to="/bag" className="shop-bag relative text-xs uppercase tracking-[0.25em] hover:text-black">
             Bag
             <span className="ml-2 inline-flex items-center justify-center text-[10px] border border-line px-2 py-0.5 rounded-full text-muted">
               {cart.count}
             </span>
-          </Link>
+          </Link>}
           <CustomerMenu/>
         </div>
       </div>
@@ -172,13 +174,14 @@ function AdminLoginRoute() {
 }
 
 const App: React.FC = () => {
-  const isAdmin=useLocation().pathname.startsWith('/admin');
+  const {pathname}=useLocation();
+  const isAdmin=!enquiryOnly && pathname.startsWith('/admin');
   return (
     <CartProvider>
       <NewCollectionProvider load={isAdmin?undefined:fetchNewWatches}>
       <div className="min-h-screen flex flex-col font-sans bg-page text-black">
         <a className="skip-main" href="#main-content" onClick={event=>{event.preventDefault();document.getElementById('main-content')?.focus()}}>Skip to content</a>
-        <Navigation />
+        {enquiryOnly ? <PublicNavigation/> : <Navigation />}
         <main id="main-content" tabIndex={-1} className="flex-grow outline-none">
           <React.Suspense fallback={<p className="pt-28 px-6" role="status">Loading…</p>}>
           <Routes>
@@ -190,6 +193,10 @@ const App: React.FC = () => {
             <Route path="/item/:id" element={<PublicItem />} />
             <Route path="/ordering" element={<Ordering />} />
             <Route path="/reviews" element={<Reviews />} />
+            {enquiryOnly ? <>
+              <Route path="/bag" element={<Navigate to="/ordering?topic=help" replace />} />
+              <Route path="/checkout/*" element={<Navigate to="/ordering?topic=help" replace />} />
+            </> : <>
             <Route path="/bag" element={<Bag />} />
             <Route path="/checkout/success" element={<CheckoutSuccess />} />
             <Route path="/checkout/cancel" element={<CheckoutCancel />} />
@@ -203,6 +210,7 @@ const App: React.FC = () => {
             <Route path="/admin/portraits" element={<RequireAdmin><MattePortraits /></RequireAdmin>} />
             <Route path="/admin/sync" element={<RequireAdmin><SyncStatus /></RequireAdmin>} />
             <Route path="/admin/settings" element={<RequireAdmin><SettingsPage /></RequireAdmin>} />
+            </>}
             <Route path="*" element={
               <section className="mx-auto max-w-3xl px-6 pb-24 pt-32">
                 <h1 className="text-2xl">Page unavailable</h1>
@@ -225,7 +233,7 @@ function ShopFooter(){
           <div>
             <div><Link to="/" className="boutique-name">Modern Vintage Watches</Link>
               <small>© {new Date().getFullYear()} Modern Vintage Watches</small>
-              <Link to="/admin" className="text-muted">Admin sign in</Link>
+              {!enquiryOnly && <Link to="/admin" className="text-muted">Admin sign in</Link>}
             </div>
             <div><p className="eyebrow">Collections</p>
               <Link to="/pre-owned">Pre-owned watches</Link>
@@ -233,9 +241,9 @@ function ShopFooter(){
               <Link to="/reviews">Customer reviews</Link>
             </div>
             <div><p className="eyebrow">Client care</p>
-              <Link to="/ordering">How ordering works</Link>
-              <Link to="/ordering?topic=returns">Returns and refunds</Link>
-              <Link to="/ordering?topic=help">Help and contact</Link>
+              <Link to="/ordering">{enquiryOnly?'Watch sourcing':'How ordering works'}</Link>
+              {!enquiryOnly && <Link to="/ordering?topic=returns">Returns and refunds</Link>}
+              <Link to="/ordering?topic=help">{enquiryOnly?'Contact us':'Help and contact'}</Link>
               <Link to="/ordering?topic=privacy">Privacy</Link>
             </div>
           </div>

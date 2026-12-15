@@ -4,7 +4,8 @@ import {Link,useParams,useLocation} from 'react-router-dom';
 import {matchingModel,newPath} from '../lib/new-links.js';
 import {useNewCollection} from '../lib/new-collection.js';
 import {formatPence} from '../lib/cart-pricing.js';
-import type { NewWatchListing } from '../server/retailers/types.js';
+import type { VisibleModel as NewWatchListing } from '../lib/new-collection.js';
+import { enquiryOnly } from '../lib/release-mode.js';
 import { CollectionHeader, EmptyCollection, useCollectionFilter } from './CollectionHeader.js';
 
 const searchable=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -62,10 +63,12 @@ export default function NewWatches(){
         <dl>
           <div><dt>Reference</dt><dd>{selected.reference}</dd></div>
           <div><dt>Collection</dt><dd>New watches</dd></div>
-          <div><dt>MVW estimate</dt><dd>{formatPence(selected.estimatePence)}</dd></div>
-          <div><dt>UK delivery</dt><dd>Included in estimate</dd></div>
+          {!enquiryOnly && <>
+            <div><dt>MVW estimate</dt><dd>{formatPence(selected.estimatePence)}</dd></div>
+            <div><dt>UK delivery</dt><dd>Included in estimate</dd></div>
+          </>}
         </dl>
-        <aside className="view-only"><strong>For preview only.</strong> This stock photograph shows the model. We haven’t reserved an individual watch and we aren’t taking orders for this collection.</aside>
+        <aside className="view-only">{enquiryOnly ? 'This stock photograph illustrates the model. Please enquire for current availability and pricing.' : <><strong>For preview only.</strong> This stock photograph shows the model. We haven’t reserved an individual watch and we aren’t taking orders for this collection.</>}</aside>
         <WatchService model={selected.brand+' '+selected.model} reference={selected.reference} />
         <div className="mt-6 flex flex-wrap gap-6">
           <Link to={'/new?brand='+encodeURIComponent(selected.brand)} className="journal-link">Browse {selected.brand}</Link>
@@ -87,7 +90,7 @@ export default function NewWatches(){
       {!rows.length?<EmptyCollection isNew hasWatches clear={filters.clearSearch}/>
        :<>
         <div className="new-index">
-          <div className="new-caption"><span>Collection preview{rows.some(item=>item.stockImage)?' · Stock photographs':''}</span><span>Unavailable to order</span></div>
+          <div className="new-caption"><span>{enquiryOnly?'Model guide':'Collection preview'}{rows.some(item=>item.stockImage)?' · Stock photographs':''}</span><span>{enquiryOnly?'By enquiry':'Unavailable to order'}</span></div>
           <ol className={rows.some(item=>item.stockImage)?'new-gallery':undefined}>
             {rows.map((item,i)=><li key={item.brand+'-'+item.reference} className="new-entry">
               <StockView item={item} priority={i<3}/>
@@ -98,12 +101,12 @@ export default function NewWatches(){
               </div>
               <p className="new-note">{item.note}</p>
               <Link to={newPath(item)} state={{collectionSearch:filters.search}} aria-label={'View ' + item.brand+' '+item.reference} className="journal-link">View details →</Link>
-              <div className="new-price"><p>MVW estimate</p><strong>{formatPence(item.estimatePence)}</strong></div>
+              {!enquiryOnly && <div className="new-price"><p>MVW estimate</p><strong>{formatPence(item.estimatePence)}</strong></div>}
             </li>)}
           </ol>
         </div>
         <div className="mt-9 flex gap-5 flex-wrap items-center justify-between text-sm">
-          <p className="text-muted">Estimates include UK delivery.</p>
+          <p className="text-muted">{enquiryOnly?'Contact us for a current price.':'Estimates include UK delivery.'}</p>
           <Link className="underline underline-offset-4" to="/pre-owned">Explore pre-owned watches</Link>
         </div>
        </>}

@@ -17,6 +17,7 @@ const configured = {
   SUPABASE_URL: 'https://fixture.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'test-only-key',
   PUBLIC_SITE_URL: 'https://shop.example',
+  VERCEL_ENV: 'preview',
   NODE_ENV: 'production',
 };
 const item = {
@@ -61,6 +62,32 @@ test('enabling checkout cannot accept live payments, including mismatched sandbo
     }
   }
   assert.doesNotThrow(() => checkoutConfiguration({ ...configured, STRIPE_SECRET_KEY: 'rk_test_fixture' }));
+});
+
+test('production and unidentified deployments refuse checkout even with an enabled sandbox', () => {
+  for (const scope of [
+    { VERCEL_ENV: 'production' },
+    { VERCEL_ENV: 'preview', VERCEL_TARGET_ENV: 'production' },
+    { VERCEL: '1', VERCEL_ENV: undefined },
+    { VERCEL_ENV: undefined, NODE_ENV: 'production' },
+  ]) {
+    for (const key of ['sk_test_fixture', 'rk_test_fixture', 'sk_live_fixture', 'rk_live_fixture']) {
+      assert.throws(() => checkoutConfiguration({ ...configured, ...scope, STRIPE_SECRET_KEY: key }),
+        (err) => err instanceof CheckoutError && err.status === 503 && err.code === 'CHECKOUT_UNAVAILABLE');
+    }
+  }
+});
+
+test('production blocks both checkout creation and status requests before reading input', async t => {
+  const previous = process.env;
+  process.env = { ...previous, ...configured, VERCEL_ENV: 'production' };
+  t.after(() => { process.env = previous; });
+  for (const method of ['GET', 'POST']) {
+    const res = { statusCode: 0, body: {}, setHeader() {}, end(text: string) { this.body = JSON.parse(text); } };
+    await checkoutHandler({ method, body: {} }, res);
+    assert.equal(res.statusCode, 503);
+    assert.deepEqual(res.body, { error: 'CHECKOUT_UNAVAILABLE' });
+  }
 });
 
 test('checkout endpoint returns an explicit unavailable error while disabled', async () => {

@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { CHECKOUT_MARKER } from './checkout.js';
+import { CHECKOUT_MARKER, sandboxOrdersAllowed } from './checkout.js';
 import type { applyStripeEvent } from './orders.js';
 
 export type StripeOrderEvent = Parameters<typeof applyStripeEvent>[0];
@@ -95,7 +95,7 @@ export function orderEventFromStripe(event: unknown): StripeOrderEvent | null {
 export async function handleStripeWebhook(request: Request, dependencies: WebhookDependencies): Promise<Response> {
   if (request.method !== 'POST') return response(405, { error: 'METHOD_NOT_ALLOWED' }, { Allow: 'POST' });
   const secret = dependencies.endpointSecret;
-  if (!secret || !secret.startsWith('whsec_') || /\s/.test(secret)) {
+  if (!sandboxOrdersAllowed() || !secret || !secret.startsWith('whsec_') || /\s/.test(secret)) {
     return response(503, { error: 'WEBHOOK_UNAVAILABLE' });
   }
   const signature = request.headers.get('stripe-signature');

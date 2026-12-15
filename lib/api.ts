@@ -1,4 +1,6 @@
 import { PublishState } from "../types";
+import { enquiryOnly } from './release-mode';
+import { enquiryCatalogue } from './enquiry-catalogue';
 import type { NewWatchCopy, RetailEntry, RetailQueue } from "../server/retailers/types";
 export type { RetailEntry, RetailQueue } from "../server/retailers/types";
 import type { PricingQuote } from "../api/_lib/pricing";
@@ -158,12 +160,14 @@ export async function login(password: string): Promise<void> {
 }
 
 export async function fetchNewWatches(signal:AbortSignal) {
+  if (enquiryOnly) return (await enquiryCatalogue(signal)).models;
   const {watches}=await request<{watches:import('../server/retailers/types').NewWatchListing[]}>(
     '/api/items?collection=new', {method:'GET',signal}, false);
   return watches;
 }
 
 export async function fetchPublicItems() {
+  if (enquiryOnly) return (await enquiryCatalogue()).items;
   const { items } = await request<{ items: any[] }>(
     "/api/items",
     { method: "GET" },
@@ -182,6 +186,7 @@ export async function fetchAllItems() {
 }
 
 export async function fetchItem(id: string, admin = false) {
+  if (enquiryOnly && !admin) return (await enquiryCatalogue()).items.find(item => item.id === id) ?? null;
   const { item } = await request<{ item: any }>(
     `/api/item/${encodeURIComponent(id)}`,
     { method: "GET" },

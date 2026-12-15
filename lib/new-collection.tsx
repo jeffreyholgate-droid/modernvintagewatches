@@ -1,9 +1,12 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import type {NewWatchListing} from '../server/retailers/types.js';
+import type {ModelCard} from './enquiry-catalogue.js';
+
+export type VisibleModel = NewWatchListing | (ModelCard & {estimatePence?:never});
 import {useCatalogueRefresh} from './useCatalogueRefresh.js';
 
 type Collection = {
-  items:NewWatchListing[];
+  items:VisibleModel[];
   state:'loading'|'ready'|'error';
 };
 type NewCollection = Collection & {available:boolean; retry:()=>void};
@@ -14,7 +17,7 @@ export const useNewCollection=()=>useContext(NewCollectionContext);
 // The public API already applies the preview and offer expiry rules. Share one
 // response across the menu, home page, collection and guide, including refreshes.
 export function NewCollectionProvider({load,children}:{
-  load?:(signal:AbortSignal)=>Promise<NewWatchListing[]>;
+  load?:(signal:AbortSignal)=>Promise<VisibleModel[]>;
   children:React.ReactNode;
 }){
   const generation=useCatalogueRefresh();

@@ -1,10 +1,11 @@
 import React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {useNewCollection} from '../lib/new-collection.js';
+import {enquiryOnly} from '../lib/release-mode.js';
 
 export function useCollectionFilter() {
   const [params,setParams]=useSearchParams();
-  const order=params.get('sort');
+  const order=enquiryOnly?null:params.get('sort');
   const sort=order==='PRICE_ASC'||order==='PRICE_DESC'?order:'DEFAULT';
   const query=(params.get('q')||'').slice(0,100);
   function change(key:string,value:string) {
@@ -33,7 +34,8 @@ export function CollectionHeader({isNew=false,filters,count,ready,brands}:{
           <p className="text-[11px] uppercase tracking-[0.23em] text-muted">Modern Vintage Watches</p>
           <h1 className="collection-title mt-2 text-3xl md:text-4xl tracking-tight">{isNew?'New watches':'Pre-owned watches'}</h1>
           <p className="mt-3 text-sm text-muted max-w-xl leading-relaxed">
-            {isNew?'Explore selected references and stock photographs. Prices are estimates. Orders are closed.':
+            {enquiryOnly ? (isNew?'Explore the range by reference. Stock photographs illustrate each model. Enquire for availability and a current price.':
+              'Compare each studio portrait with the original photograph. These examples guide our search for a watch that suits you.') : isNew?'Explore selected references and stock photographs. Prices are estimates. Orders are closed.':
               'Compare each studio portrait with the original photograph. UK delivery is included in the estimate.'}
           </p>
         </div>
@@ -57,7 +59,7 @@ export function CollectionHeader({isNew=false,filters,count,ready,brands}:{
             {brands.map(brand=><option value={brand} key={brand}>{brand}</option>)}
           </select>
         </div>}
-        <div className="flex items-center gap-3">
+        {!enquiryOnly && <div className="flex items-center gap-3">
           <label htmlFor="watch-sort" className="text-[10px] uppercase tracking-widest text-muted">Sort</label>
           <select id="watch-sort" value={filters.sort} onChange={e=>filters.change('sort',e.target.value)}
             className="border border-line px-3 py-2 text-sm bg-white focus:border-black">
@@ -65,7 +67,7 @@ export function CollectionHeader({isNew=false,filters,count,ready,brands}:{
             <option value="PRICE_ASC">Price: Low → High</option>
             <option value="PRICE_DESC">Price: High → Low</option>
           </select>
-        </div>
+        </div>}
       </div>
     </div>
   </>;

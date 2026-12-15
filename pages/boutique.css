@@ -88,6 +88,7 @@
   .lead-portrait .watch-photo-frame>img{object-fit:cover}
 }
 @media(max-width:365px){
+  .shop-tools .shop-enquire {display:none}
   .shop-navigation>div {padding-inline:.7rem}
   .shop-links {gap:.63rem}
   .shop-tools {gap:0}

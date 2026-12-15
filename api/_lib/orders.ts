@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Category } from '../../types.js';
+import { sandboxOrdersAllowed } from './checkout.js';
 import { pricingForItem, type PricingQuote } from './pricing.js';
 
 export type OrderStatus = 'pending_payment' | 'paid_awaiting_source' | 'expired' | 'payment_review';
@@ -89,7 +90,14 @@ function client(): SupabaseClient {
   catch { throw new OrderError('ORDER_STORAGE_UNAVAILABLE'); }
 }
 
+// Preserve read-only diagnostics and order history. No test reservation,
+// session, event or fulfilment action can write to the production database.
+const orderReads = new Set([
+  'mvw_get_order_by_checkout_key', 'mvw_get_order_by_id', 'mvw_list_recent_orders', 'mvw_order_operations',
+]);
+
 export async function rpc(name: string, args: Record<string, unknown>): Promise<any> {
+  if (!sandboxOrdersAllowed() && !orderReads.has(name)) throw new OrderError('OPERATION_NOT_ALLOWED');
   try {
     const { data, error } = await client().rpc(name, args);
     if (error) throw new OrderError(knownErrors.has(error.message) ? error.message : 'ORDER_STORAGE_UNAVAILABLE');

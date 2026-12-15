@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { fetchItem } from '../lib/api';
 import { useCart } from '../lib/cart';
+import { enquiryOnly } from '../lib/release-mode';
 import { checkoutErrorMessage, checkoutNeedsPriceRefresh, hasCheckoutAttempt, requestCheckout, resumeExistingCheckout } from '../lib/checkout';
 import { canTestCheckout, formatPence, publicPrice, quotedCartLine } from '../lib/cart-pricing';
 import { storefrontPhotos, oakSourceUrl, type DisplayPhoto } from '../lib/watch-photos';
@@ -53,7 +54,7 @@ const PublicItem: React.FC = () => {
   const title = useMemo(() => item?.titleBoutique || item?.titleRaw || 'Item', [item]);
   useEffect(()=>{if(item&&item.id===id)document.title=title+' | Modern Vintage Watches'},[item,id,title]);
   const photos = useMemo(() => storefrontPhotos(item), [item]);
-  const viewOnly = !canTestCheckout(item);
+  const viewOnly = enquiryOnly || !canTestCheckout(item);
   const pricing = publicPrice(item);
 
   const addToBag = () => {
@@ -105,7 +106,7 @@ const PublicItem: React.FC = () => {
     // The public API hides a reserved watch, even from the buyer who started checkout.
     // Resume only this tab’s existing single-item attempt, with no new price or purchase.
     const prior = id ? [{ id, qty: 1 }] : [];
-    const canResume = !!id && hasCheckoutAttempt(prior);
+    const canResume = !enquiryOnly && !!id && hasCheckoutAttempt(prior);
     const resume = async () => {
       if (!canResume || busy) return;
       setBusy(true);
@@ -150,6 +151,9 @@ const PublicItem: React.FC = () => {
           {/* Details */}
           <div className="lg:col-span-5">
             <h1 className="text-3xl md:text-4xl tracking-tight">{title}</h1>
+            {enquiryOnly ? <p className="mt-5 text-sm text-muted leading-relaxed">
+              This is a photographed example. We’ll check the price and condition of a matching watch for you.
+            </p> : <>
             <p className="mt-3 text-xl">{pricing ? formatPence(pricing.retailPricePence) : 'Price unavailable'}</p>
             {pricing ? <p className="mt-2 text-sm text-muted">UK delivery included</p>
               : <p className="mt-2 text-sm text-muted">We’re confirming the current price. Please try again shortly.</p>}
@@ -177,6 +181,7 @@ const PublicItem: React.FC = () => {
             </div>}
 
             {checkoutError ? <p role="alert" className="mt-4 text-sm text-red-700">{checkoutError}</p> : null}
+            </>}
 
             <div className="mt-8 border-t border-line pt-8">
               <h2 className="text-xs uppercase tracking-[0.25em]">Details and condition</h2>
@@ -186,7 +191,7 @@ const PublicItem: React.FC = () => {
               </p>
             </div>
 
-            <p className="mt-3 text-xs text-muted leading-relaxed">Condition and accessories are based on the seller’s listing. We check the watch in person before dispatch.</p>
+            <p className="mt-3 text-xs text-muted leading-relaxed">{enquiryOnly ? 'Condition and accessories refer to the watch pictured and reflect the seller’s description.' : 'Condition and accessories are based on the seller’s listing. We check the watch in person before dispatch.'}</p>
             <WatchService model={title} />
           </div>
         </div>

@@ -1,6 +1,7 @@
 # Deploy source files; Vercel installs dependencies and builds fresh output.
 .test-build
 dist
+dist-enquiries
 node_modules
 .vercel
 .git

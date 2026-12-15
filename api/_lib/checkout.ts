@@ -38,8 +38,16 @@ export function parseCheckoutLines(body: unknown): CheckoutLine[] {
   });
 }
 
+// Checkout, fulfilment and refunds currently support rehearsals only. Vercel
+// previews also run with NODE_ENV=production, so check the deployment first.
+export function sandboxOrdersAllowed(env: Record<string, string | undefined> = process.env) {
+  if (env.VERCEL_TARGET_ENV === 'production') return false;
+  if (env.VERCEL_ENV !== undefined) return env.VERCEL_ENV === 'preview' || env.VERCEL_ENV === 'development';
+  return env.VERCEL !== '1' && env.NODE_ENV !== 'production';
+}
+
 export function checkoutConfiguration(env: Record<string, string | undefined>) {
-  if (env.CHECKOUT_ENABLED !== 'true') throw new CheckoutError('CHECKOUT_UNAVAILABLE', 503);
+  if (!sandboxOrdersAllowed(env) || env.CHECKOUT_ENABLED !== 'true') throw new CheckoutError('CHECKOUT_UNAVAILABLE', 503);
   if (!env.STRIPE_SECRET_KEY || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY ||
       !env.STRIPE_WEBHOOK_SECRET?.startsWith('whsec_') || /\s/.test(env.STRIPE_WEBHOOK_SECRET)) {
     throw new CheckoutError('CHECKOUT_UNAVAILABLE', 503);

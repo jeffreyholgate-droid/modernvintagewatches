@@ -4,7 +4,8 @@ import {Link} from 'react-router-dom';
 import {fetchPublicItems} from '../lib/api';
 import {useNewCollection} from '../lib/new-collection';
 import type {AppStateItem} from '../lib/store';
-import type {NewWatchListing} from '../server/retailers/types';
+import type {VisibleModel} from '../lib/new-collection';
+import {enquiryOnly} from '../lib/release-mode';
 import {storefrontPhotos} from '../lib/watch-photos';
 import {WatchPhoto} from './WatchPhoto';
 import {newPath} from '../lib/new-links';
@@ -16,7 +17,7 @@ export default function Home(){
   const [feature,setFeature]=useState<AppStateItem>();
   const {items,available}=useNewCollection();
   const fresh=React.useMemo(()=>{
-    const selection:NewWatchListing[]=[];
+    const selection:VisibleModel[]=[];
     const preferred=['Grand Seiko','Herbelin','Maurice Lacroix','Seiko','Raymond Weil','Citizen'];
     for(const brand of [...preferred,...items.map(x=>x.brand)]){
       if(selection.length===3)break;
@@ -31,7 +32,7 @@ export default function Home(){
     const controller=new AbortController();
     fetchPublicItems().then(items=>{
       if(controller.signal.aborted)return;
-      const eligible=items.filter(x=>x.category===Category.WATCH && x.status==='ACTIVE' &&
+      const eligible=items.filter(x=>x.category===Category.WATCH && (enquiryOnly || x.status==='ACTIVE') &&
         (x.publishStatus===PublishState.PUBLISHED||x.creamCover||x.espressoCover) && storefrontPhotos(x).length);
       setFailed(false);
       setFeature(eligible.find(x=>x.titleBoutique?.includes('Santos Galbée'))||eligible[0]);
@@ -44,7 +45,9 @@ export default function Home(){
       <div className="lead-copy">
         <p className="eyebrow">Modern Vintage Watches</p>
         <h1>Watches worth<br/><em>a closer look.</em></h1>
-        <p className="lead-intro">Explore pre-owned watches with their original photographs{available?', or browse new models selected by reference':''}.</p>
+        <p className="lead-intro">{enquiryOnly
+          ? 'Explore our selection of pre-owned watches and new references. Tell us what you’re looking for and we’ll check availability and price.'
+          : <>Explore pre-owned watches with their original photographs{available?', or browse new models selected by reference':''}.</>}</p>
         <div className="lead-links"><Link className="shop-button" to="/pre-owned">Explore pre-owned</Link>
           {available&&<Link className="shop-button shop-outline" to="/new">Discover new watches</Link>}</div>
       </div>
@@ -64,8 +67,8 @@ export default function Home(){
     <section className="home-notes">
       <div><p className="eyebrow">Our approach</p><h2>What the photograph tells you</h2></div>
       <div><p>Look at the edges of the case, the finish on the bracelet and the surface of the dial. These details matter when choosing a pre-owned watch. Each studio cover can be compared with the seller’s original photograph.</p>
-      <p>We source watches after an order. We explain how availability, inspection and delivery work before you commit.</p>
-      <Link className="journal-link" to="/ordering">How ordering works →</Link></div>
+      <p>{enquiryOnly ? 'The watches shown are examples. If a particular dial, bracelet or year matters to you, include it in your enquiry.' : 'We source watches after an order. We explain how availability, inspection and delivery work before you commit.'}</p>
+      <Link className="journal-link" to="/ordering">{enquiryOnly?'Watch sourcing':'How ordering works'} →</Link></div>
     </section>
   </div>;
 }

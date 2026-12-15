@@ -39,6 +39,19 @@ test('signed raw bytes are verified unchanged and only minimal order fields reac
   assert.ok(!JSON.stringify(events).includes('private-test'));
 });
 
+test('production rejects signed sandbox events without consuming or persisting them', async t => {
+  const previous = process.env;
+  process.env = { ...previous, VERCEL_ENV: 'production', CHECKOUT_ENABLED: 'true' };
+  t.after(() => { process.env = previous; });
+  let calls = 0;
+  const request = signedRequest(JSON.stringify(event()));
+  const result = await handleStripeWebhook(request, { endpointSecret: secret, applyEvent: async () => { calls++; } });
+  assert.equal(result.status, 503);
+  assert.deepEqual(await result.json(), { error: 'WEBHOOK_UNAVAILABLE' });
+  assert.equal(request.bodyUsed, false);
+  assert.equal(calls, 0);
+});
+
 test('tampered body, missing signature, wrong secret and stale signatures cannot reach storage', async () => {
   const payload = JSON.stringify(event());
   let calls = 0;

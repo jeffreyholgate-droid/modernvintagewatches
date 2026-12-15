@@ -5,6 +5,7 @@ import type { AppStateItem } from '../lib/store';
 import { fetchPublicItems } from '../lib/api';
 import { Category, PublishState } from '../types';
 import { canTestCheckout, formatPence, publicPrice } from '../lib/cart-pricing';
+import { enquiryOnly } from '../lib/release-mode';
 import { storefrontPhotos } from '../lib/watch-photos';
 import { WatchPhoto } from './WatchPhoto';
 
@@ -69,16 +70,16 @@ const PublicStore: React.FC = () => {
             <p className="text-[10px] tracking-[0.25em] uppercase text-muted">Pre-owned watches</p>
             <h1 className="mt-4 text-3xl lg:text-4xl leading-tight tracking-tight">{title}</h1>
             {summary && summary.length < 360 && <p className="mt-6 text-sm leading-relaxed text-muted">{summary}</p>}
-            <div className="mt-7 pt-5 border-t border-line">
+            {!enquiryOnly && <div className="mt-7 pt-5 border-t border-line">
               <p className="text-xl">{price ? formatPence(price.retailPricePence) : 'Price unavailable'}</p>
               {!canTestCheckout(watch)
                 ? <p className="mt-2 text-xs text-muted">Preview only · Unavailable to order</p>
                 : price && <p className="mt-2 text-xs text-muted">UK delivery included · Test checkout only</p>}
-            </div>
+            </div>}
             <Link to={path} state={{collectionSearch:filters.search}} className="mt-7 block text-center bg-black text-white text-xs uppercase tracking-widest px-5 py-4 hover:opacity-90">
               View watch and condition
             </Link>
-            <Link to="/ordering" className="mt-5 inline-block text-sm underline underline-offset-4">How ordering works</Link>
+            <Link to="/ordering" className="mt-5 inline-block text-sm underline underline-offset-4">{enquiryOnly?'Watch sourcing':'How ordering works'}</Link>
           </div>
         </div>
       </section>
@@ -114,10 +115,12 @@ const PublicStore: React.FC = () => {
                   <p className="mt-2 text-sm md:text-lg font-serif leading-snug">
                     {item.titleBoutique || item.titleRaw}
                   </p>
+                  {enquiryOnly ? <p className="mt-3 text-xs text-muted">View photographs and condition →</p> : <>
                   <p className="mt-2 text-sm">{publicPrice(item) ? formatPence(publicPrice(item)!.retailPricePence) : 'Price unavailable'}</p>
                   {!canTestCheckout(item)
                     ? <p className="mt-1 text-xs text-muted">Preview only · Unavailable to order</p>
                     : publicPrice(item) && <p className="mt-1 text-xs text-muted">UK delivery included · Test checkout only</p>}
+                  </>}
                 </div>
               </Link>
             ))}

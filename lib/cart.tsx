@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchItem } from './api';
+import { enquiryOnly } from './release-mode';
 import { cartTotalPence, reconcileCart, removeVerifiedPaidItems, restoreCart, serializeCart, type CartLine } from './cart-pricing';
 export type { CartLine } from './cart-pricing';
 
@@ -19,6 +20,7 @@ const STORAGE_KEY = 'mvw.cart.v2';
 const CartContext = createContext<CartApi | null>(null);
 
 function readInitial(): CartState {
+  if (enquiryOnly) return { lines: [] };
   try {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('mvw.cart.v1');
     return { lines: raw ? restoreCart(JSON.parse(raw)) : [] };
@@ -31,6 +33,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   stateRef.current = state;
   const refreshRef = useRef<Promise<{ lines: CartLine[]; changed: boolean; ready: boolean }> | null>(null);
   useEffect(() => {
+    if (enquiryOnly) return;
     try { localStorage.setItem(STORAGE_KEY, serializeCart(state.lines)); }
     catch { /* A server-side checkout remains blocked if its retry key cannot persist. */ }
   }, [state]);

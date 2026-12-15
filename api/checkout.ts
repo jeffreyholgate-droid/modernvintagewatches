@@ -9,7 +9,7 @@ import { startOrderCheckout } from './_lib/checkout-order.js';
 import { customerPayment } from './_lib/customer-payment.js';
 import {
   authoritativeLines, CHECKOUT_MARKER, checkoutConfiguration,
-  CheckoutError, parseCheckoutKey, parseCheckoutLines,
+  CheckoutError, parseCheckoutKey, parseCheckoutLines, sandboxOrdersAllowed,
 } from './_lib/checkout.js';
 
 export default async function handler(req: any, res: any) {
@@ -17,8 +17,9 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST' && req.method !== 'GET') return methodNotAllowed(res, ['POST', 'GET']);
 
   try {
-    // Existing payments remain verifiable even while new checkout is disabled.
+    // Existing sandbox payments remain verifiable when new checkout is disabled.
     if (req.method === 'GET') {
+      if (!sandboxOrdersAllowed()) return json(res, 503, { error: 'CHECKOUT_UNAVAILABLE' });
       const sessionId = new URL(req.url || '/', 'https://local.invalid').searchParams.get('session_id');
       if (!sessionId || !/^cs_test_[A-Za-z0-9]+$/.test(sessionId) || sessionId.length > 256) {
         return json(res, 400, { error: 'INVALID_SESSION' });

@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { publicBusiness } from '../lib/public-business.js';
 import { supportEmail } from '../lib/business-profile.js';
+import { enquiryOnly } from '../lib/release-mode.js';
 
 export function enquiryHref(address: unknown, model: string, reference?: string) {
   const recipient = supportEmail(address);
@@ -15,7 +16,24 @@ export function enquiryHref(address: unknown, model: string, reference?: string)
   return 'mailto:' + recipient + '?subject=' + encodeURIComponent(subject);
 }
 
-export default function WatchService({ model, reference }: {model: string; reference?: string}) {
+type Watch = {model: string; reference?: string};
+
+export function WatchEnquiry({model, reference, address}: Watch & {address: string | null}) {
+  const recipient = supportEmail(address);
+  const href = enquiryHref(recipient, model, reference);
+  return <section className="mt-6 border-t border-line pt-5 text-sm leading-relaxed" aria-label="Watch enquiry">
+    {recipient ? <>
+      <a className="inline-flex w-full items-center justify-center px-5 py-3.5 bg-[#172d29] hover:bg-[#284640] text-white font-medium transition-colors"
+        href={href ?? 'mailto:'+recipient}>Enquire about this watch</a>
+      <p className="mt-3 text-stone-700">Opens your email app. You can also write to <span className="inline-block max-w-full break-all select-all">{recipient}</span>.</p>
+      <p className="mt-2 text-stone-700">An enquiry doesn’t reserve a watch or commit you to a purchase.</p>
+    </> : <p className="text-stone-700">Email enquiries are currently unavailable.</p>}
+    <Link to="/ordering?topic=privacy" className="inline-flex items-center min-h-11 underline underline-offset-4">How we use your information</Link>
+  </section>;
+}
+
+export default function WatchService({ model, reference }: Watch) {
+  if (enquiryOnly) return <WatchEnquiry model={model} reference={reference} address={publicBusiness.support}/>;
   const href = enquiryHref(publicBusiness.support, model, reference);
   return <section className="mt-6 border-t border-line pt-5 text-sm leading-relaxed" aria-label="Delivery and returns">
     <p className="text-ink">UK delivery in an estimated 7–10 calendar days</p>
