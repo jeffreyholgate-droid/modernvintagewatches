@@ -1,150 +1,213 @@
-
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { globalStore } from '../lib/store';
-import { PublishState } from '../types';
-import { runIngest as apiRunIngest } from '../lib/api';
+import { fetchAllItems, fetchOrders, fetchRetailOffers, fetchSettings, runIngest } from '../lib/api';
+import { inventorySummary, orderSummary, quoteScenario, retailSummary, type Candidate, type CostSettings } from '../lib/admin-overview';
+import { formatPence } from '../lib/cart-pricing';
 
-const AdminDashboard: React.FC = () => {
-  const [isIngesting, setIsIngesting] = useState(false);
-  const [logs, setLogs] = useState<Array<{ message: string; time: string }>>([]);
-  const [inventoryState, setInventoryState] = useState<'loading' | 'ready' | 'error'>('loading');
+const card = 'min-w-0 rounded-xl border border-stone-700 bg-stone-900/50 p-5 md:p-6';
+const label = 'text-xs tracking-widest text-amber-300 uppercase';
+const field = 'block mt-2 w-full rounded border border-stone-600 bg-stone-950 text-white p-3 text-base';
+const button = 'px-4 py-3 text-sm border border-stone-600 rounded-full hover:border-amber-300 disabled:opacity-60';
+const refreshAge = 15 * 60_000;
 
-  const [counts, setCounts] = useState({ published: 0, discovery: 0, drafts: 0, reserved: 0 });
-
+function useSnapshot<T>(get: () => Promise<T>, refresh: number) {
+  const [result, setResult] = useState<{ data?: T; loaded?: number; failed?: boolean }>({});
   useEffect(() => {
-    let alive = true;
-    const refresh = async () => {
-      try {
-        await globalStore.refresh({ admin: true });
-        if (alive) setInventoryState('ready');
-      } catch {
-        if (alive) setInventoryState('error');
-      }
-    };
-    refresh();
-    const unsubscribe = globalStore.subscribe(() => {
-      if (!alive) return;
-      const all = globalStore.getItems();
-      setCounts({
-        published: all.filter(i => i.publishStatus === PublishState.PUBLISHED).length,
-        discovery: all.filter(i => i.publishStatus !== PublishState.PUBLISHED).length,
-        drafts: all.filter(i => i.publishStatus === PublishState.DRAFT).length,
-        reserved: all.filter(i => i.status === 'RESERVED').length,
-      });
-    });
-    return () => { alive = false; unsubscribe(); };
-  }, []);
+    let active = true;
+    setResult({});
+    const stop = window.setTimeout(() => { active = false; setResult({ failed: true }); }, 25000);
+    get().then(data => {
+      if (active) setResult(data == null ? { failed: true } : { data, loaded: Date.now() });
+    }).catch(() => { if (active) setResult({ failed: true }); }).finally(() => window.clearTimeout(stop));
+    return () => { active = false; window.clearTimeout(stop); };
+  }, [get, refresh]);
+  return result;
+}
 
-  const addLog = (msg: string) => {
-    setLogs(prev => [{ message: msg, time: new Date().toLocaleTimeString() }, ...prev].slice(0, 10));
-  };
-
-  const runIngest = async () => {
-    setIsIngesting(true);
-    addLog('Importing eBay listings…');
-    try {
-      const result = await apiRunIngest();
-      await globalStore.refresh({ admin: true });
-      setInventoryState('ready');
-      addLog(`Import complete: ${result.discovered} candidates, ${result.upserted} new listings.`);
-      addLog('New photos are waiting in the Curation Queue. Open Oak Study to process and approve each photograph before publishing.');
-    } catch (e: any) {
-      setInventoryState('error');
-      addLog(`Import failed: ${e?.data?.error || 'check the connection and Audit Logs'}`);
-    }
-    setIsIngesting(false);
-  };
-
-  return (
-    <div className="bg-[#0c0a09] p-4 md:p-10 space-y-10 min-h-screen text-stone-300">
-      <div className="flex flex-wrap gap-4 justify-between items-center">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-serif italic text-white tracking-tighter">Command Center</h1>
-          <p className="text-stone-500 text-[10px] font-bold uppercase tracking-[0.2em]">Inventory: <span className={inventoryState === 'error' ? 'text-amber-400' : 'text-stone-300'}>{inventoryState === 'loading' ? 'Loading' : inventoryState === 'error' ? 'Unavailable — check database connection' : 'Loaded'}</span></p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <Link to="/admin/retail" className="px-5 py-3 border border-amber-500 rounded-full text-[10px] font-bold uppercase tracking-widest text-amber-400 hover:text-white">
-            New watch offers
-          </Link>
-          <button 
-            onClick={runIngest} 
-            disabled={isIngesting}
-            className="px-8 py-3 bg-white text-black rounded-full text-[10px] font-bold uppercase tracking-widest hover:bg-gold transition-all duration-500 shadow-xl disabled:opacity-50 group flex items-center space-x-3"
-          >
-            {isIngesting && <i className="fa-solid fa-spinner animate-spin"></i>}
-            <span>{isIngesting ? 'Importing eBay listings…' : 'Import eBay listings'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Quick Start Guide */}
-      <div className="bg-stone-900/40 border border-stone-800 p-6 rounded-2xl flex items-start space-x-6 animate-in fade-in slide-in-from-top-4 duration-1000">
-        <div className="bg-gold/10 p-3 rounded-xl border border-gold/20 text-gold">
-          <i className="fa-solid fa-lightbulb"></i>
-        </div>
-        <div className="space-y-2">
-          <h4 className="text-[11px] font-bold uppercase tracking-widest text-white">Getting Started</h4>
-          <p className="text-xs text-stone-500 leading-relaxed max-w-2xl">
-            Review eBay imports in the <Link className="underline text-stone-300" to="/admin/inventory">Curation Queue</Link>.
-            {' '}Check the source photos before drafting. New watch offers start at 15% off RRP, with priority for savings of 40% or more.
-          </p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
-        <StatCard label="Published" value={inventoryState === 'ready' ? counts.published : '—'} sub="Listings" icon="fa-gem" color="text-gold" />
-        <StatCard label="Unpublished" value={inventoryState === 'ready' ? counts.discovery : '—'} sub="Listings" icon="fa-bolt-lightning" color="text-stone-400" />
-        <StatCard label="Drafts" value={inventoryState === 'ready' ? counts.drafts : '—'} sub="Awaiting review" icon="fa-brain" color="text-white" />
-        <StatCard label="Reserved" value={inventoryState === 'ready' ? counts.reserved : '—'} sub="Awaiting payment outcome" icon="fa-lock" color="text-stone-400" />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-        <div className="lg:col-span-7 bg-stone-900/30 p-8 rounded-2xl border border-stone-800/50">
-          <h3 className="text-[10px] font-bold uppercase tracking-[0.3em] text-stone-500 mb-8">Order review</h3>
-          <p className="text-sm leading-relaxed">Checkout is restricted to test payments during recovery. Recorded payments wait for sourcing review; no eBay purchase or dispatch happens automatically.</p>
-          <Link to="/admin/orders" className="inline-block mt-6 text-sm underline">View recorded orders</Link>
-        </div>
-
-        <div className="lg:col-span-5 bg-black border border-stone-800 p-8 rounded-2xl shadow-2xl relative overflow-hidden group">
-          <div className="absolute inset-0 bg-gold/5 opacity-0 group-hover:opacity-100 transition-opacity duration-1000"></div>
-          <div className="flex justify-between items-center mb-8 border-b border-stone-900 pb-4">
-            <h3 className="text-[10px] font-bold uppercase tracking-[0.4em] text-gold">This session</h3>
-            <div className="flex space-x-1">
-              {[1, 2, 3].map(i => <div key={i} className="h-1 w-4 bg-stone-800 rounded-full overflow-hidden">
-                <div className="h-full bg-gold animate-progress" style={{animationDelay: `${i*200}ms`}}></div>
-              </div>)}
-            </div>
-          </div>
-          <div className="space-y-4 font-mono text-[9px] leading-relaxed max-h-[300px] overflow-y-auto custom-scrollbar pr-4">
-            {logs.length === 0 && (
-              <div className="py-20 text-center space-y-4">
-                <i className="fa-solid fa-satellite-dish text-stone-800 text-3xl animate-pulse"></i>
-                <p className="text-stone-500">No import started in this session.</p>
-              </div>
-            )}
-            {logs.map((log, i) => (
-              <div key={i} className="flex space-x-3 p-2 rounded text-stone-400 border-l border-stone-800 pl-3">
-                <span className="opacity-40">[{log.time}]</span>
-                <span className="tracking-tight">{log.message}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+const inventoryRead = async () => inventorySummary(await fetchAllItems());
+const ordersRead = async () => orderSummary(await fetchOrders());
+const queueRead = async () => {
+  const data = await fetchRetailOffers();
+  if (!Array.isArray(data?.offers) || !Array.isArray(data?.sources) ||
+      (data.newPreview && !Array.isArray(data.newPreview.selections))) throw Error('Unavailable');
+  return data;
 };
 
-const StatCard = ({ label, value, sub, icon, color }: any) => (
-  <div className="bg-stone-900/20 p-8 rounded-2xl border border-stone-800/50 flex items-center space-x-6 hover:border-stone-700 transition duration-500 group">
-    <div className={`${color} bg-black p-5 rounded-2xl border border-stone-800 group-hover:border-gold/30 transition-colors shadow-2xl`}><i className={`fa-solid ${icon} text-2xl`}></i></div>
-    <div className="space-y-1">
-      <p className="text-[9px] font-bold uppercase text-stone-500 tracking-[0.2em]">{label}</p>
-      <h3 className="text-3xl font-serif text-white">{value}</h3>
-      <p className="text-[8px] text-stone-600 uppercase tracking-widest">{sub}</p>
-    </div>
-  </div>
-);
+function Missing({ failed }: { failed?: boolean }) {
+  return <p role="status" className="mt-4 text-stone-300">{failed ? 'Unavailable. Refresh the dashboard to try again.' : 'Loading…'}</p>;
+}
 
-export default AdminDashboard;
+function Metric({ name, value, flag }: { name: string; value: number; flag?: boolean }) {
+  return <div className="flex items-baseline justify-between gap-3 py-2 border-b border-stone-800">
+    <dt>{name}</dt><dd className={flag && value ? 'text-amber-300' : 'text-white'}>{value}</dd>
+  </div>;
+}
+
+function Scenario({ choices, settings }: { choices: Candidate[]; settings: CostSettings }) {
+  const [selected, select] = useState(() => choices[0]?.id);
+  const [margin, setMargin] = useState('');
+  const [extra, setExtra] = useState('');
+  const watch = selected ? choices.find(c => c.id === selected) : choices[0];
+  if (!watch) return <p role="status" className="mt-4">No current quote for this selection. Refresh to load available watches.</p>;
+  const result = quoteScenario(watch, settings, extra, margin);
+  const quote = result.quote;
+  return <div className="mt-5 grid gap-6 lg:grid-cols-2">
+    <div className="min-w-0 space-y-4">
+      <label className="block">Watch
+        <select className={field} value={watch.id} onChange={e => select(e.target.value)}>
+          {choices.map(c => <option key={c.id} value={c.id}>{c.rrpPence ? 'New' : 'Pre-owned'} · {c.title}</option>)}
+        </select>
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label>Gross margin target (%)<input className={field} inputMode="decimal" maxLength={5}
+          placeholder={String(settings.marginPercent.WATCH)} value={margin} onChange={e => setMargin(e.target.value)} /></label>
+        <label>Additional costs (£)<input className={field} inputMode="decimal" maxLength={9}
+          placeholder="0.00" value={extra} onChange={e => setExtra(e.target.value)} /></label>
+      </div>
+      <p>Enter any extra postage, packaging, insurance or returns allowance beyond the saved costs. Extra costs reduce the estimated contribution. They do not increase the selling price.</p>
+      {watch.rrpPence != null && <p className="text-amber-200">New offers assume £0 inbound postage. Verify the supplier’s charge.</p>}
+      <button className="underline underline-offset-4" onClick={() => { setExtra(''); setMargin(''); }}>Reset to saved pricing</button>
+    </div>
+    <div aria-live="polite" className="min-w-0 bg-black/40 p-4 rounded-lg">
+      {!quote ? <p className="text-amber-200">{result.error === 'inputs' ? 'Enter a margin from 5% to 60% and non-negative costs, each with up to two decimal places.'
+        : result.error === 'changed' ? 'The saved quote and current settings differ. Refresh before using this estimate.'
+        : 'Pricing data is incomplete. Review the settings and source costs.'}</p> : <>
+        <dl className="space-y-2">
+          {([
+            ['Saved selling price', watch.retailPence], ['Scenario selling price', quote.retailPricePence],
+            ['Watch and inbound postage', quote.sourceItemPence + quote.sourceShippingPence],
+            ['Delivery allowance', quote.deliveryAllowancePence], ['Estimated payment fee', quote.estimatedFeePence],
+            ['Additional costs', result.add],
+          ] as const).map(([name,value]) => <div key={name} className="flex justify-between flex-wrap gap-1"><dt>{name}</dt><dd>{formatPence(value)}</dd></div>)}
+        </dl>
+        <p className="mt-4 pt-3 border-t border-stone-700">Estimated contribution</p>
+        <p className={result.contribution <= 0 ? 'text-2xl text-amber-300' : 'text-2xl text-white'}>
+          {formatPence(result.contribution)} · {result.rate.toFixed(1)}%
+        </p>
+        {watch.rrpPence != null && <p className={result.clearsDiscount ? 'mt-2' : 'mt-2 text-amber-300'}>
+          {formatPence(watch.rrpPence)} RRP · {result.clearsDiscount ? 'Meets the 15% saving' : 'Below the 15% saving required'}
+        </p>}
+      </>}
+    </div>
+  </div>;
+}
+
+export default function AdminDashboard() {
+  const [refresh, bump] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const [importing, setImporting] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+  const inventory = useSnapshot(inventoryRead, refresh);
+  const orders = useSnapshot(ordersRead, refresh);
+  const retail = useSnapshot(queueRead, refresh);
+  const settings = useSnapshot(fetchSettings, refresh);
+  const used = inventory.data, work = orders.data;
+  const offers = retail.data && retailSummary(retail.data, now);
+  const sources = [inventory, orders, retail, settings];
+  const oldest = Math.min(...sources.map(s => s.loaded ?? Infinity));
+  const outdated = now - oldest >= refreshAge;
+  const reload = () => { setNow(Date.now()); bump(n => n + 1); };
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const timer = window.setInterval(tick, 60000);
+    window.addEventListener('focus', tick);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', tick); };
+  }, []);
+
+  async function importWatches() {
+    if (importing) return;
+    setImporting(true);
+    let message: string;
+    try {
+      const result = await runIngest();
+      message = `Found ${result.discovered} candidates and saved ${result.upserted} listings. Review the source photos in Inventory.`;
+    } catch {
+      message = 'Import could not be confirmed. Check the audit logs before trying again.';
+    }
+    setLogs(list => [new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/London' }) + ' · ' + message, ...list].slice(0, 10));
+    setImporting(false);
+    reload();
+  }
+
+  const ready = settings.data?.pricingPolicy && Number.isFinite(settings.data?.marginPercent?.WATCH);
+  return <div className="bg-[#0c0a09] px-4 py-8 md:p-10 min-h-screen text-sm leading-relaxed text-stone-300 tabular-nums">
+    <div className="max-w-7xl mx-auto space-y-6">
+      <header className="flex flex-wrap gap-4 justify-between items-center">
+        <div>
+          <h1 className="text-3xl font-serif text-white">Trading dashboard</h1>
+          <p className="mt-2" role="status">{Number.isFinite(oldest) ?
+            'Data loaded ' + new Date(oldest).toLocaleString('en-GB', { timeZone:'Europe/London', dateStyle:'medium', timeStyle:'short' }) + ' UK time' :
+            sources.some(s => s.failed) ? 'Some data is unavailable' : 'Loading dashboard…'}</p>
+        </div>
+        <button className={button} disabled={importing} onClick={reload}>Refresh dashboard</button>
+      </header>
+      {outdated && <p className="text-amber-300" role="alert">Snapshot over 15 minutes old. Refresh before making decisions.</p>}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <section className={card}>
+          <h2 className={label}>Test orders</h2>
+          {work ? <>
+            <h3 className="mt-3 mb-2 text-2xl text-white">{work.open} to review</h3>
+            <dl>
+              <Metric name="Payment or link review" value={work.review} flag/>
+              <Metric name="Refund requests" value={work.refunds} flag/>
+              <Metric name="Sourcing" value={work.sourcing}/>
+              <Metric name="Awaiting inspection" value={work.inspection}/>
+              <Metric name="Awaiting dispatch" value={work.dispatch}/>
+              {work.unknown > 0 && <Metric name="Unrecognised status" value={work.unknown} flag/>}
+            </dl>
+            <p className="mt-3">{work.pending} awaiting payment. Only the latest 50 sandbox orders are checked.</p>
+          </> : <Missing failed={orders.failed}/>}
+          <Link className="block mt-5 text-amber-200 underline" to="/admin/orders">Review orders</Link>
+        </section>
+        <section className={card}>
+          <h2 className={label}>Pre-owned inventory</h2>
+          {used ? <>
+            <h3 className="mt-3 mb-2 text-2xl text-white">{used.active} active listings</h3>
+            <dl>
+              <Metric name="Marked published" value={used.published}/>
+              <Metric name="Drafts" value={used.drafts}/>
+              <Metric name="Photo review or hold" value={used.photos}/>
+              <Metric name="Missing price" value={used.unpriced} flag/>
+              <Metric name="Reserved outside active" value={used.reserved}/>
+            </dl>
+            <p className="mt-3">The private preview can include selected drafts. Confirm availability before purchase.</p>
+          </> : <Missing failed={inventory.failed}/>}
+          <Link className="block mt-5 text-amber-200 underline" to="/admin/inventory">Review inventory</Link>
+        </section>
+        <section className={card}>
+          <h2 className={label}>New watch sourcing</h2>
+          {offers ? <>
+            {offers.selected === null ? <p className="mt-3">Preview selection unavailable.</p> : <>
+              <h3 className="mt-3 mb-2 text-2xl text-white">{offers.candidates.length} of {offers.selected} eligible</h3>
+              <dl>
+                <Metric name="At least 40% off at source" value={offers.priority}/>
+                <Metric name="Due or blocked" value={offers.recheck.length} flag/>
+                <Metric name="Of those, ineligible" value={offers.hidden} flag/>
+              </dl>
+              {offers.recheck.length > 0 && <details className="mt-3"><summary className="cursor-pointer underline">References to recheck</summary>
+                <p className="mt-2 break-words">{offers.recheck.join(' · ')}</p></details>}
+            </>}
+            <p className="mt-3">{offers.due.length} of {offers.scanners} configured scans due or incomplete.</p>
+            <p className="mt-2">Check every 12 hours. Offers expire after 24 hours. Dashboard refresh reads saved results only.</p>
+          </> : <Missing failed={retail.failed}/>}
+          <Link className="block mt-5 text-amber-200 underline" to="/admin/retail">New watch offers</Link>
+        </section>
+      </div>
+      <section className={card}>
+        <h2 className={label}>Price a watch</h2>
+        <p className="mt-3">One-watch forecast before unentered costs and overheads. Changes here stay local and do not change shop prices.</p>
+        {outdated ? <p className="mt-3 text-amber-300">Refresh for current pricing.</p> :
+          ready && (offers || used) ? <Scenario key={refresh} choices={[...(offers?.candidates ?? []), ...(used?.candidates ?? [])]} settings={settings.data}/> :
+          <Missing failed={settings.failed || (!!settings.data && !ready) || (inventory.failed && retail.failed)}/>}
+      </section>
+      <section className={card}>
+        <div className="flex flex-wrap gap-4 items-center justify-between">
+          <div><h2 className={label}>eBay import</h2><p className="mt-2">Only import when you want to update inventory.</p></div>
+          <button onClick={importWatches} disabled={importing} className={button}>{importing ? 'Importing eBay listings…' : 'Import eBay listings'}</button>
+        </div>
+        <div aria-live="polite">{logs.map((log,i) => <p key={i} className="mt-2">{log}</p>)}</div>
+        <Link className="mt-3 inline-block underline text-amber-200" to="/admin/sync">View audit logs</Link>
+      </section>
+    </div>
+  </div>;
+}
