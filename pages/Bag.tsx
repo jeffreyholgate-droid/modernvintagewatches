@@ -92,28 +92,17 @@ const Bag: React.FC = () => {
                   <div className="w-20 sm:w-28 shrink-0">
                     <WatchPhoto photo={l.imageUrl ? { url: l.imageUrl, tone: l.imageTone ?? 'original', mask: l.imageMask } : undefined} alt={l.title} />
                   </div>
-                  <div className="flex-1">
-                    <div className="flex justify-between gap-6">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-col sm:flex-row sm:justify-between gap-2 sm:gap-6">
                       <div>
                         <p className="text-xs uppercase tracking-widest text-muted">Watch</p>
-                        <p className="mt-1">{l.title}</p>
+                        <p className="mt-1 [overflow-wrap:anywhere]">{l.title}</p>
                       </div>
                       <p className="whitespace-nowrap">{l.pricingStatus === 'ready' && l.retailPricePence !== null ? formatPence(l.retailPricePence) : checking ? 'Checking…' : 'Price unavailable'}</p>
                     </div>
                     <div className="mt-4 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <label className="text-xs uppercase tracking-widest text-muted">Qty</label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={1}
-                          value={l.qty}
-                          disabled={busy || checking}
-                          onChange={(e) => cart.setQty(l.id, Number(e.target.value))}
-                          className="w-20 border border-line px-2 py-1 text-sm"
-                        />
-                      </div>
-                      <button disabled={busy} onClick={() => cart.remove(l.id)} className="text-sm underline text-muted hover:text-black disabled:opacity-50">
+                      <span className="text-xs tracking-wider text-muted">Qty 1</span>
+                      <button disabled={busy} aria-label={`Remove ${l.title}`} onClick={() => cart.remove(l.id)} className="min-h-11 text-sm underline text-muted hover:text-black disabled:opacity-50">
                         Remove
                       </button>
                     </div>
@@ -123,7 +112,7 @@ const Bag: React.FC = () => {
             </div>
 
             <div className="lg:col-span-4">
-              <div className="border border-line p-6 sticky top-28">
+              <div className="border border-line p-5 sm:p-6 lg:sticky lg:top-28">
                 <h2 className="text-sm uppercase tracking-widest">Summary</h2>
                 <div className="mt-5 flex justify-between text-sm">
                   <span className="text-muted">Subtotal</span>
@@ -137,23 +126,28 @@ const Bag: React.FC = () => {
                   <span className="text-sm">Total</span>
                   <span className="text-sm">{cart.totalPence === null ? 'To be confirmed' : formatPence(cart.totalPence)}</span>
                 </div>
+                <p id="sandbox-notice" className="mt-5 bg-[#f6f3ed] p-4 text-sm leading-6 text-stone-800">
+                  <strong>Test payments only.</strong> Use a Stripe test card and fictional UK details. No money will be taken and no watch will be sent.
+                </p>
                 <button
+                  aria-describedby="sandbox-notice"
                   onClick={onCheckout}
                   disabled={busy || checking || cart.totalPence === null}
                   className="mt-6 w-full bg-ink text-white py-3 text-sm uppercase tracking-widest hover:opacity-90 disabled:opacity-50"
                 >
-                  {busy ? 'Starting checkout…' : checking ? 'Checking prices…' : 'Checkout'}
+                  {busy ? 'Starting checkout…' : checking ? 'Checking prices…' : 'Test checkout'}
                 </button>
                 {error ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null}
                 {notice ? <p role="status" className="mt-4 text-sm text-muted">{notice}</p> : null}
                 {cart.totalPence === null && !checking && <button disabled={busy} onClick={retryPrices} className="mt-4 text-sm underline">Retry price check</button>}
                 {cart.totalPence === null && canResume && !checking && <div className="mt-5 border-t border-line pt-4">
-                  <p className="text-xs text-muted">A checkout was previously started for this bag. Its watches may be reserved. You can reopen it at its original quoted price.</p>
+                  <p className="text-xs text-muted">You started a test checkout for this bag. Reopen it to check the original quote or payment status.</p>
                   <button disabled={busy} onClick={onResume} className="mt-3 text-sm underline disabled:opacity-50">Resume existing checkout</button>
                 </div>}
                 <p className="mt-4 text-xs text-muted leading-relaxed">
-                  Availability is checked before checkout. Each watch is sourced individually.
+                  Adding a watch to your bag won’t reserve it with the seller. Read <Link className="underline" to="/ordering">how ordering works</Link> or get <Link className="underline" to="/ordering?topic=help">checkout help</Link>.
                 </p>
+                <Link className="inline-block mt-3 text-xs text-muted underline" to="/ordering?topic=privacy">Privacy and storage</Link>
               </div>
             </div>
           </div>

@@ -80,10 +80,10 @@ const CheckoutSuccess: React.FC = () => {
   const message = {
     checking: 'Please wait while we check your payment status.',
     paid: testMode
-      ? 'Stripe recorded this sandbox payment.'
+      ? 'Stripe recorded this test payment. No money was taken and no watch will be sent.'
       : 'Your card payment has been confirmed. This does not confirm source availability or dispatch of your watch.',
     pending: 'We have not confirmed payment yet. If you completed checkout, check again shortly. Please do not pay again while the status is pending.',
-    unconfirmed: 'We could not verify a completed payment. Your bag has been preserved. If you believe you paid, please check your payment receipt before trying again.',
+    unconfirmed: 'We could not verify a completed payment. If you reached the payment step, check the status before trying again.',
   }[confirmation];
 
   return (
@@ -92,18 +92,19 @@ const CheckoutSuccess: React.FC = () => {
         <div role="status" aria-live="polite">
           <h1 className="text-2xl tracking-tight">{heading}</h1>
           <p className="mt-4 text-muted leading-relaxed">{message}</p>
-          {orderStatus ? <p className="mt-4 text-sm">Order status: {orderProgress ? progressLabels[orderProgress] : orderLabels[orderStatus]}</p> : null}
+          {orderStatus ? <p className="mt-4 text-sm">{testMode ? 'Test order' : 'Order'} · {orderProgress ? progressLabels[orderProgress] : orderLabels[orderStatus]}</p> : null}
         </div>
         {confirmation === 'paid' && sessionId ? (
-          <p className="mt-3 text-xs text-muted break-all">Payment reference: {sessionId}</p>
+          <p className="mt-3 text-xs text-muted break-all">Payment reference ending {sessionId.slice(-8)}</p>
         ) : null}
         {sessionId && confirmation !== 'checking' && (confirmation !== 'paid' || orderStatus === 'pending_payment') ? (
           <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-6 text-sm underline">
             Check payment again
           </button>
         ) : null}
-        <div className="mt-8 flex gap-6">
+        <div className="mt-8 flex flex-wrap gap-6">
           <Link to="/" className="text-sm underline">Continue browsing</Link>
+          <Link to="/ordering?topic=help" className="text-sm underline">Checkout help</Link>
           {confirmation !== 'paid' ? <Link to="/bag" className="text-sm underline">View bag</Link> : null}
         </div>
       </div>
