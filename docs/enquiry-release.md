@@ -14,6 +14,8 @@ The private shop still supports the studio, sourcing tools and sandbox orders. T
 
 ## Release and rollback
 
+Use the [offline verification procedure](enquiry-preflight.md) before switching domains. The package command is `pnpm check:enquiries`. Keep the customer review link private until the owner approves the exact checked release.
+
 Build the final customer package with `VERCEL_ENV=production` in the local build process to enforce complete seller details. This flag validates the local build only. A review without an identity has a noindex header and must stay protected. Keep deployment authority separate. Do not treat the absence of a noindex header as authorisation to publish.
 
 Confirm the desktop, tablet and phone layouts with all external font requests blocked. Test reference searches with punctuation removed and accents omitted. Check the photo captions after switching to the original and verify the decoded email subject. Compare hosted file hashes with the Vercel preview toolbar excluded from the request. The toolbar can append a script to the HTML on a preview. The static site itself requires no remote scripts.

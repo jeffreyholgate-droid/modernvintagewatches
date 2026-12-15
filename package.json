@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:enquiries": "node scripts/build-enquiries.mjs",
+    "check:enquiries": "node scripts/check-enquiry-release.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs"

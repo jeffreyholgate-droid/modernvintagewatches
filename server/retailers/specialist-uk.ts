@@ -9,7 +9,7 @@ type Source = 'watcho' | 'chapelle' | 'watchshop';
 const exclude = /\b(?:pre[ -]?(?:owned|loved|order)|second[ -]?hand|used|refurbished|ex[ -]?(?:display|demo)|display (?:stock|model)|unworn|open[ -]?box|shop soiled|strap only|watch (?:band|strap|winder|box|roll)|spare part|sold out|out of stock|gift set|replica)\b/i;
 const text = (s: string) => s.replace(/<[^>]+>/g,' ').replace(/&(?:pound|#163);/gi,'£')
   .replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&(?:apos|#39|#x27);/gi,"'").replace(/\s+/g,' ').trim();
-const strip = (s:string) => s.replace(/<!--[\s\S]*?-->|<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/gi,'');
+const strip = (s:string) => s.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1>/gi,'');
 const same = (a: Pair, b?: Pair) => b && a.pricePence === b.pricePence && a.rrpPence === b.rrpPence;
 
 // WatchShop's UK storefront names its ticket-price field in its localisation
@@ -26,6 +26,14 @@ function pair(id: Source, html: string): Pair | undefined {
     return;
   }
   if (id === 'chapelle') {
+    // Some cards include a separate "Was" amount. Remove it only when it
+    // sits between a labelled current price and a labelled RRP. A previous
+    // price on its own is never the price a buyer would pay today.
+    if (/was-price/i.test(html)) {
+      const triple=/<span class="price">\s*(?:£|&pound;|&#163;)[\d,.]+\s*<\/span>\s*(<span class="was-price">\s*(?:£|&pound;|&#163;)[\d,.]+\s*<\/span>)\s*<span class="rrp-price">\s*RRP\b/i.exec(html);
+      if(!triple || !pence(text(triple[1])) || (html.match(/was-price/gi)??[]).length!==1) return;
+      html=html.replace(triple[1],' ');
+    }
     const m = /^(£[\d,.]+)\s+RRP\s+(£[\d,.]+)$/.exec(text(html));
     if (m) return { pricePence:pence(m[1]), rrpPence:pence(m[2]) };
     return;
@@ -37,11 +45,18 @@ function pair(id: Source, html: string): Pair | undefined {
 
 function saleCards(id: Source, page: string, origin: string) {
   const cards = new Map<string,Card>();
+  const ambiguous = new Set<string>();
   let checked = 0;
   function add(path: string, prices?: Pair, sku?: string) {
     checked++;
-    if (!prices || !qualifyingDiscount(prices.pricePence,prices.rrpPence) || exclude.test(path)) return;
     const url=origin+path;
+    const prior=cards.get(url);
+    if (ambiguous.has(url) || !prices || !qualifyingDiscount(prices.pricePence,prices.rrpPence) ||
+        exclude.test(path) || (prior && (prior.sku!==sku || !same(prior,prices)))) {
+      cards.delete(url);
+      ambiguous.add(url);
+      return;
+    }
     cards.set(url,{url,...prices,sku});
   }
   const html = strip(page);
@@ -71,6 +86,24 @@ function saleCards(id: Source, page: string, origin: string) {
   return {checked, cards:[...cards.values()].sort((a,b)=>a.pricePence/a.rrpPence-b.pricePence/b.rrpPence)};
 }
 
+// Apply the same checks on discovery and renewal. Never select the first
+// available variant if the page has contradictory or repeated offer evidence.
+function consistentWatcho(page:string,pricePence:number,reference:string) {
+  for (const field of ['<h1 class="productView-title', 'data-product-brand=', 'data-copy-ref=',
+    'property="og:url"', 'property="product:price:amount"', 'property="product:price:currency"',
+    'data-product-price-with-tax ', 'data-product-rrp-with-tax ', 'itemprop="availability"',
+    'itemprop="itemCondition"', 'class="add-to-cart-in-stock']) {
+    if (page.indexOf(field) !== page.lastIndexOf(field)) return false;
+  }
+  if (/itemprop="(?:currency|priceCurrency)"\s+content="(?!GBP")|itemprop="addressCountry"\s+content="(?!GB")/.test(page)) return false;
+  for (const [,amount] of page.matchAll(/itemprop="price"\s+content="([^"]*)"/g)) {
+    if (pence(amount) !== pricePence) return false;
+  }
+  if (page.includes('data-product-mpn') &&
+      /data-copy-ref="[^"]+">\s*Ref:\s*([^<]+)<\/span>/.exec(page)?.[1].trim() !== reference) return false;
+  return true;
+}
+
 function detail(id: Source, retailer:string, card: Card, page: string): RetailOffer | null {
   const html = strip(page);
   const amount = 'RRP £'+(card.rrpPence/100).toFixed(2);
@@ -82,6 +115,7 @@ function detail(id: Source, retailer:string, card: Card, page: string): RetailOf
     const reference = /data-copy-ref="([^"]+)"/.exec(html)?.[1];
     const section = html.split('<h1 class="productView-title')[1]?.slice(0,85000) ?? '';
     if (!brand || !title || !/\bwatch\b/i.test(title) || exclude.test(title) || !reference ||
+        !consistentWatcho(html,card.pricePence,reference) ||
         !html.includes('property="og:url" content="'+card.url+'"') ||
         !same(card,pair(id,section)) || !section.includes('itemprop="currency" content="GBP"') ||
         !section.includes('itemprop="addressCountry" content="GB"') ||
@@ -132,25 +166,11 @@ export function recheckWatcho(previous: RetailOffer, html: string): RetailOffer 
       typeof html !== 'string') return null;
 
   const page = strip(html);
-  // Reject mixed product/offer markup, even if the first value still agrees.
-  for (const field of ['<h1 class="productView-title', 'data-product-brand=', 'data-copy-ref=',
-    'property="og:url"', 'property="product:price:amount"', 'property="product:price:currency"',
-    'data-product-price-with-tax ', 'data-product-rrp-with-tax ', 'itemprop="availability"',
-    'itemprop="itemCondition"', 'class="add-to-cart-in-stock']) {
-    if (page.indexOf(field) !== page.lastIndexOf(field)) return null;
-  }
-  if (/itemprop="(?:currency|priceCurrency)"\s+content="(?!GBP")|itemprop="addressCountry"\s+content="(?!GB")/.test(page)) return null;
-  for (const [,amount] of page.matchAll(/itemprop="price"\s+content="([^"]*)"/g)) {
-    if (pence(amount) !== row.pricePence) return null;
-  }
-
   // The stored title is deliberately just brand + reference. For these
   // pages the URL slug also records the full model, size and colour.
   const heading = /<h1 class="productView-title[^>]*>([^<]+)<(?:\/h1>|dd [^>]*data-product-mpn>)/.exec(page)?.[1];
   const slug = row.url.replace(/\/?\.html$|\/$/, '').split('/').at(-1);
   if (!heading || text(heading).toLowerCase().replace(/[^a-z0-9]+/g, '-') !== slug?.toLowerCase()) return null;
-  if (page.includes('data-product-mpn') &&
-      /data-copy-ref="[^"]+">\s*Ref:\s*([^<]+)<\/span>/.exec(page)?.[1].trim() !== previous.reference) return null;
   const fresh = detail('watcho', row.retailer, row, page);
   if (!fresh || fresh.title !== previous.title || fresh.reference !== previous.reference ||
       fresh.rrpEvidence !== previous.rrpEvidence) return null;

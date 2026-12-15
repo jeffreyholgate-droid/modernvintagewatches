@@ -77,6 +77,16 @@ test('privacy describes email and page requests and respects a separate privacy 
   assert.match(guide('help',true,unset),/enquiries are currently unavailable/);
 });
 
+test('enquiry privacy identifies the trader without disclosing a separate returns location',()=>{
+  const profile=checkBusinessProfile({...identity,VITE_MVW_SUPPORT_EMAIL:'fixture@gmail.com',
+    VITE_MVW_RETURNS_ADDRESS:'Private Warehouse, Sample Town, ZZ1 2ZZ'},'enquiries');
+  const privacy=guide('privacy',true,profile);
+  for(const term of ['Fixture &amp; Watches','Fixture House','legitimate interest','agreed follow-up',
+    'outside the UK','vercel.com/legal/privacy-notice','policies.google.com/privacy/frameworks',
+    'object to processing','portable copy','mailto:fixture@gmail.com']) assert.ok(privacy.includes(term),term);
+  assert.doesNotMatch(privacy,/Private Warehouse|ZZ1 2ZZ/);
+});
+
 test('watch enquiries preserve the reference, display a copyable address and never submit a form',()=>{
   const render=(address:string|null)=>renderToStaticMarkup(createElement(MemoryRouter,{},
     createElement(WatchEnquiry,{address,model:'A & B',reference:'01/02#3'})));

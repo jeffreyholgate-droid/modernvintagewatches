@@ -1,6 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enquiryCatalogue } from '../lib/enquiry-catalogue.js';
+import { enquiryCatalogue,createCatalogueReader } from '../lib/enquiry-catalogue.js';
+
+test('a tab shares the reviewed collection across navigation, then refreshes on expiry',async()=>{
+  let calls=0,now=5;
+  const read=createCatalogueReader(async()=>{calls++;return {items:[],models:[]}},()=>now);
+  const [one,two]=await Promise.all([read(),read()]);
+  assert.equal(one,two);
+  now+=899_999;
+  assert.equal(await read(),one);
+  assert.equal(calls,1);
+  now++;
+  assert.notEqual(await read(),one);
+  assert.equal(calls,2);
+});
+
+test('an unmounted page cannot cancel a shared load and failed loads are retried',async()=>{
+  let attempts=0;
+  const stopped=new AbortController();
+  const read=createCatalogueReader(async signal=>{
+    attempts++;
+    if(attempts===1) throw new Error('blocked');
+    assert.notEqual(stopped.signal,signal);
+    return {items:[],models:[]};
+  });
+  await assert.rejects(read(),/blocked/);
+  const first=read(stopped.signal), second=read();
+  stopped.abort();
+  await assert.rejects(first,{name:'AbortError'});
+  assert.deepEqual(await second,{items:[],models:[]});
+  await assert.rejects(read(stopped.signal),{name:'AbortError'});
+  assert.equal(attempts,2);
+});
 
 test('protected collection uses its own session and provides no order or supplier data', async t => {
   const controller = new AbortController();

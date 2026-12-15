@@ -83,7 +83,7 @@ test('eBay lookup separates uncertain provider evidence and unavailable stock, p
 const charge = {
   id: 'ch_test', payment_intent: 'pi_test', livemode: false, paid: true, captured: true,
   currency: 'gbp', amount: order.totalPence, amount_captured: order.totalPence, status: 'succeeded',
-  disputed: false, amount_refunded: 0,
+  disputed: false, amount_refunded: 0, refunded: false,
 } as Stripe.Charge;
 const intent = {
   id: 'pi_test', livemode: false, status: 'succeeded', currency: 'gbp',
@@ -95,14 +95,14 @@ const session = {
   metadata: { order_id: order.id, checkout_origin: CHECKOUT_MARKER },
 } satisfies Awaited<ReturnType<Parameters<typeof inspectSandboxRefund>[1]['retrieveSession']>>;
 function refund(id: string, amount: number, status: string) {
-  return { id, amount, status, currency: 'gbp', payment_intent: 'pi_test', charge: 'ch_test' } as Stripe.Refund;
+  return { object: 'refund', id, amount, status, currency: 'gbp', payment_intent: 'pi_test', charge: 'ch_test' } as Stripe.Refund;
 }
 
 function inspect(data: Stripe.Refund[], options: {
   page?: boolean; charge?: Partial<Stripe.Charge>; intent?: Partial<Stripe.PaymentIntent>; live?: boolean
 } = {}) {
   const settled = data.filter(r => r.status === 'succeeded').reduce((sum,r) => sum + r.amount, 0);
-  const latest_charge = { ...charge, amount_refunded: settled, ...options.charge };
+  const latest_charge = { ...charge, amount_refunded: settled, refunded: settled === order.totalPence, ...options.charge };
   return inspectSandboxRefund(order, {
     retrieveSession: async () => ({ ...session, livemode: options.live ?? false,
       payment_intent: { ...intent, latest_charge, ...options.intent } }),
@@ -127,6 +127,34 @@ test('refund reconciliation only closes a complete, matched, settled refund', as
   await assert.rejects(inspect([a, a]), /REFUND_EVIDENCE_INVALID/);
   await assert.rejects(inspect([refund('re_a', 300000, 'unknown')]), /REFUND_EVIDENCE_INVALID/);
   await assert.rejects(inspect([a], {charge: {amount_refunded: 0}}), /REFUND_EVIDENCE_INVALID/);
+});
+
+test('refund reconciliation refuses contradictory or missing full-refund evidence before sourcing or dispatch', async () => {
+  const full = refund('re_full', order.totalPence, 'succeeded');
+  await assert.rejects(inspect([], { charge: { refunded: true } }), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([], { charge: { refunded: undefined } }), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([full], { charge: { refunded: false } }), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([{ ...full, object: 'charge' } as any]), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([{ ...full, id: ['re_full'] } as any]), /REFUND_EVIDENCE_INVALID/);
+});
+
+test('pending refunds are bounded by the charge and never hide mismatched settled amounts', async () => {
+  const settled = refund('re_settled', 100000, 'succeeded');
+  const pending = refund('re_pending', 50000, 'pending');
+  const action = refund('re_action', 150000, 'requires_action');
+  for (const counted of [100000,150000,300000]) {
+    const check = await inspect([settled,pending,action], {
+      charge: { amount_refunded: counted, refunded: counted === order.totalPence },
+    });
+    assert.equal(check.summary.pending, true);
+    assert.equal(check.summary.complete, false);
+    assert.equal(paymentReview(check, 1), null);
+  }
+  for (const amount_refunded of [99999,150001]) {
+    await assert.rejects(inspect([settled,pending], { charge: { amount_refunded } }), /REFUND_EVIDENCE_INVALID/);
+  }
+  await assert.rejects(inspect([settled,pending,action,refund('re_over',1,'pending')]), /REFUND_EVIDENCE_INVALID/);
+  await assert.rejects(inspect([refund('re_full',order.totalPence,'succeeded'),pending]), /REFUND_EVIDENCE_INVALID/);
 });
 
 test('a disputed, uncaptured or mismatched payment cannot clear fulfilment', async () => {

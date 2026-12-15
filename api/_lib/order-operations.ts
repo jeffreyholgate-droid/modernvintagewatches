@@ -71,7 +71,7 @@ export async function inspectSandboxRefund(order: Order, stripe: SandboxStripe) 
       session.status !== 'complete' || session.payment_status !== 'paid' || session.currency !== 'gbp' ||
       session.amount_total !== order.totalPence || session.metadata?.order_id !== order.id ||
       session.metadata.checkout_origin !== CHECKOUT_MARKER ||
-      !intent || typeof intent === 'string' || !/^pi_[A-Za-z0-9]+$/.test(intent.id) ||
+      !intent || typeof intent === 'string' || typeof intent.id !== 'string' || !/^pi_[A-Za-z0-9]+$/.test(intent.id) ||
       intent.livemode !== false || intent.status !== 'succeeded' || intent.currency !== order.currency ||
       intent.amount !== order.totalPence || intent.amount_received !== order.totalPence) {
     throw new OrderError('REFUND_EVIDENCE_INVALID');
@@ -79,12 +79,13 @@ export async function inspectSandboxRefund(order: Order, stripe: SandboxStripe) 
 
   // Checkout can still say "paid" after a refund or a dispute. Inspect the linked charge.
   const charge = intent.latest_charge;
-  if (!charge || typeof charge === 'string' || !/^ch_[A-Za-z0-9]+$/.test(charge.id) ||
+  if (!charge || typeof charge === 'string' || typeof charge.id !== 'string' || !/^ch_[A-Za-z0-9]+$/.test(charge.id) ||
       charge.payment_intent !== intent.id || charge.status !== 'succeeded' || charge.livemode !== false ||
       charge.currency !== order.currency || charge.paid !== true || charge.captured !== true ||
       charge.amount !== order.totalPence || charge.amount_captured !== order.totalPence ||
       !Number.isSafeInteger(charge.amount_refunded) || charge.amount_refunded < 0 ||
-      charge.amount_refunded > order.totalPence || typeof charge.disputed !== 'boolean') {
+      charge.amount_refunded > order.totalPence || typeof charge.disputed !== 'boolean' ||
+      typeof charge.refunded !== 'boolean' || (charge.refunded && charge.amount_refunded !== order.totalPence)) {
     throw new OrderError('REFUND_EVIDENCE_INVALID');
   }
   if (charge.disputed) throw new OrderError('PAYMENT_DISPUTED');
@@ -93,22 +94,27 @@ export async function inspectSandboxRefund(order: Order, stripe: SandboxStripe) 
   if (refunds.has_more !== false || !Array.isArray(refunds.data)) throw new OrderError('REFUND_EVIDENCE_INVALID');
   const seen = new Set<string>();
   let succeededPence = 0;
-  let pending = false;
+  let pendingPence = 0;
   const exceptions: string[] = [];
   for (const refund of refunds.data) {
-    if (refund.payment_intent !== intent.id || refund.charge !== charge.id ||
+    if (refund?.object !== 'refund' || typeof refund.id !== 'string' ||
+        refund.payment_intent !== intent.id || refund.charge !== charge.id ||
         refund.currency !== 'gbp' || !/^re_[A-Za-z0-9]+$/.test(refund.id) ||
         seen.has(refund.id) || !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
         refund.amount > order.totalPence) throw new OrderError('REFUND_EVIDENCE_INVALID');
     seen.add(refund.id);
     if (refund.status === 'succeeded') succeededPence += refund.amount;
-    else if (refund.status === 'pending' || refund.status === 'requires_action') pending = true;
+    else if (refund.status === 'pending' || refund.status === 'requires_action') pendingPence += refund.amount;
     else if (refund.status === 'failed' || refund.status === 'canceled') {
       exceptions.push([refund.id, refund.status, refund.amount].join('/'));
     } else throw new OrderError('REFUND_EVIDENCE_INVALID');
   }
-  // The two reads may straddle a change. Never clear fulfilment with conflicting totals.
-  if (succeededPence > order.totalPence || (!pending && charge.amount_refunded !== succeededPence)) {
+  // The charge and refund reads can straddle a change. Pending refunds may
+  // account for a gap, but cannot explain more than their combined value.
+  const pending = pendingPence > 0;
+  const requestedPence = succeededPence + pendingPence;
+  if (requestedPence > order.totalPence || charge.amount_refunded < succeededPence ||
+      charge.amount_refunded > requestedPence || (succeededPence === order.totalPence && !charge.refunded)) {
     throw new OrderError('REFUND_EVIDENCE_INVALID');
   }
   const summary = { succeededPence, pending, needsAttention: exceptions.length > 0,

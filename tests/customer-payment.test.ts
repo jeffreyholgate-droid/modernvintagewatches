@@ -25,9 +25,10 @@ const session = {
 } satisfies Parameters<typeof customerPayment>[0];
 
 function read(progress: OperationState | null, status?: string, amount = order.totalPence, overrides = {}) {
-  const latest_charge = { ...charge, amount_refunded: status === 'succeeded' ? amount : 0, ...overrides };
+  const latest_charge = { ...charge, amount_refunded: status === 'succeeded' ? amount : 0,
+    refunded: status === 'succeeded' && amount === order.totalPence, ...overrides };
   const payment_intent = { ...intent, latest_charge } as Stripe.PaymentIntent;
-  const data = status ? [{ id: 're_test', charge: 'ch_test', payment_intent: 'pi_test', amount, status, currency: 'gbp' } as Stripe.Refund] : [];
+  const data = status ? [{ object: 'refund', id: 're_test', charge: 'ch_test', payment_intent: 'pi_test', amount, status, currency: 'gbp' } as Stripe.Refund] : [];
   return customerPayment({ ...session, payment_intent }, order, async () => progress,
     async () => ({ object: 'list', data, url: '/v1/refunds', has_more: false }));
 }
@@ -51,6 +52,9 @@ test('conflicting, failed or disputed evidence cannot confirm a refund or fulfil
     await read('refunded'), await read('sourced', 'failed'),
     await read('dispatched', 'succeeded', 12345, { disputed: true }),
     await read('refunded', 'succeeded', 12345, { amount_refunded: 100 }),
+    await read('refunded', 'succeeded', 12345, { refunded: false }),
+    await read('dispatched', undefined, 0, { refunded: true }),
+    await read('dispatched', 'pending', 100, { amount_refunded: 200 }),
     await read('refunded', 'succeeded', 12345, { payment_intent: 'pi_wrong' }),
   ]) {
     assert.equal(response.orderProgress, 'payment_review');

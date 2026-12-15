@@ -23,20 +23,36 @@ function prices(section: string) {
   return { pricePence, rrpPence, rrpEvidence: 'RRP £' + match[2] };
 }
 
+const active = (html:string) => html.replace(/<!--[\s\S]*?-->|<(template|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'');
+const visible = (html:string) => active(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
+
 function watchCards(page: string) {
-  const cards = page.split('<div class="product-display-box ').slice(1);
-  return cards.flatMap(card => {
+  type Card = NonNullable<ReturnType<typeof prices>> & {path:string; sku:string};
+  const bySku = new Map<string, Card | null>();
+  for (const card of visible(page).split('<div class="product-display-box ').slice(1)) {
     const tile = card.split('<div class="product-actions">')[0];
     const link = /<a class="image-hover-zoom-wrapper" href="(\/[a-z0-9-]+-(W\d{3,8}))"/i.exec(tile);
-    const amounts = prices(tile);
     // Product URL paths are limited to the site's watch SKUs. Never fetch
     // arbitrary links, images, basket actions or filtered list variants.
-    if (!link || !amounts || reject.test(tile) || !/watch/i.test(link[1])) return [];
-    return [{ ...amounts, path: link[1], sku: link[2] }];
-  });
+    if (!link || !/watch/i.test(link[1])) continue;
+    const [, path, sku] = link;
+    const amounts = prices(tile);
+    const prior = bySku.get(sku);
+    // Missing, conflicting or sub-threshold cards cannot consume a detail
+    // slot, even if another copy of the same SKU looks eligible.
+    if (prior === null || !amounts || reject.test(tile) ||
+        !qualifyingDiscount(amounts.pricePence, amounts.rrpPence) ||
+        (prior && (prior.path !== path || prior.pricePence !== amounts.pricePence || prior.rrpPence !== amounts.rrpPence))) {
+      bySku.set(sku, null);
+      continue;
+    }
+    bySku.set(sku, { ...amounts, path, sku });
+  }
+  return [...bySku.values()].filter((item):item is Card => !!item)
+    .sort((a,b) => a.pricePence/a.rrpPence - b.pricePence/b.rrpPence);
 }
 
-function verified(card: ReturnType<typeof watchCards>[number], html: string, retailer = 'F.Hinds', visiblePage = html): RetailOffer | null {
+function verified(card: ReturnType<typeof watchCards>[number], html: string, retailer = 'F.Hinds', visiblePage = visible(html)): RetailOffer | null {
   const url = (retailer === 'Chapelle' ? 'https://www.chapelle.co.uk' : origin) + card.path;
   const sections = visiblePage.split('<div class="prices-and-rating">');
   if (sections.length !== 2) return null;
@@ -53,7 +69,8 @@ function verified(card: ReturnType<typeof watchCards>[number], html: string, ret
     if (products.length !== 1 || result) return null;
     const product = products[0];
     const offer = Array.isArray(product.offers) && product.offers.length === 1 && product.offers[0];
-    if (typeof product.name !== 'string' || product.name.length > 230 || /[<>]/.test(product.name) ||
+    if ((product.url !== undefined && product.url !== url) ||
+        typeof product.name !== 'string' || product.name.length > 230 || /[<>]/.test(product.name) ||
         !/\bwatch\b/i.test(product.name) || reject.test(product.name) ||
         !offer || offer.url !== url || offer.priceCurrency !== 'GBP' ||
         !/^(?:https?:\/\/schema\.org\/)?NewCondition$/.test(offer.itemCondition) ||
@@ -77,11 +94,11 @@ export function recheckHinds(previous: RetailOffer, html: string): RetailOffer |
   const path = previous.url.slice(shop.length);
   const sku = /^\/[a-z0-9-]+-(W\d{3,8})$/i.exec(path)?.[1];
   if (!sku || !/-watch(?:-|$)/i.test(path)) return null;
-  const page = html.replace(/<!--[\s\S]*?-->/g, '');
-  const visible = page.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-  const headings = [...visible.matchAll(/<h1\b[^>]*>([^<>]*)<\/h1>/gi)];
+  const page = active(html);
+  const view = visible(page);
+  const headings = [...view.matchAll(/<h1\b[^>]*>([^<>]*)<\/h1>/gi)];
   if (headings.length !== 1 || headings[0][1].trim() !== previous.title + ' - ' + sku) return null;
-  const fresh = verified({ ...previous, path, sku }, page, previous.retailer, visible);
+  const fresh = verified({ ...previous, path, sku }, page, previous.retailer, view);
   if (!fresh || fresh.title !== previous.title || fresh.url !== previous.url) return null;
   return { ...previous, checkedAt: fresh.checkedAt };
 }
@@ -129,16 +146,14 @@ export async function scanHinds(): Promise<RetailScan> {
     }
     const page = await load(sale);
     const rows = watchCards(page);
-    const seen = new Set<string>();
     for (const row of rows.slice(0, 12)) {
-      if (seen.has(row.path)) continue;
-      seen.add(row.path);
       const detail = await load(row.path);
       checked++;
-      const item = verified(row, detail);
+      const item = verified(row, active(detail));
       if (item) offers.push(item);
     }
-    if (offers.length) return { offers, checked, complete: false, issue: 'First F.Hinds sale page only. Stock, new condition and both prices checked individually.' };
+    if (checked) return { offers, checked, complete: false,
+      issue: 'First F.Hinds sale page only. '+checked+' of '+rows.length+' qualifying cards checked individually, largest discounts first.' };
   } catch { /* Never disclose retailer HTML or errors to the queue. */ }
   return { offers, checked, complete: false, issue: 'F.Hinds checks are incomplete. Only confirmed offers are included.' };
 }

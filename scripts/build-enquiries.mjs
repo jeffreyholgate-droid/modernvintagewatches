@@ -122,9 +122,10 @@ for(const header of headers[0].headers){
     .replace(/ https:\/\/(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com)/g,'');
 }
 if(!profile.VITE_MVW_SELLER_NAME)headers[0].headers.push({key:'X-Robots-Tag',value:'noindex, nofollow'});
-headers.push({source:'/collection/:hash([a-f0-9]{64}).:ext(jpg|jpeg|png|webp)',headers:[
-  {key:'Cache-Control',value:'private, max-age=31536000, immutable'},
-]});
+// These files use content-derived names. Keep the HTML and catalogue fresh.
+for(const source of ['/collection/:hash([a-f0-9]{64}).:ext(jpg|jpeg|png|webp)','/assets/:asset(.*).:ext(css|js|woff2)']){
+  headers.push({source,headers:[{key:'Cache-Control',value:'private, max-age=31536000, immutable'}]});
+}
 // An explicit runtime avoids the original Vercel project's retired default.
 await writeFile(join(outDir,'package.json'),JSON.stringify({private:true,engines:{node:'24.x'}}));
 await writeFile(join(outDir,'vercel.json'),JSON.stringify({

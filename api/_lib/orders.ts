@@ -218,7 +218,13 @@ export async function checkOrdersDatabase(): Promise<void> {
       db.from('stripe_events').select('event_id,event_type,order_id,session_id,amount_total,currency,payment_status,livemode').limit(1),
     ]);
     if (checks.some(check => check.error)) throw new OrderError('ORDER_STORAGE_UNAVAILABLE');
-    // The migration is transactional; this also checks that its read RPC is installed.
-    await listRecentOrders(1);
+    // Fulfilment and refunds depend on a separate migration. The operations
+    // table is intentionally private. An empty read probes its RPC even on a
+    // new shop without orders, without retrieving any operation history.
+    const [, operations] = await Promise.all([
+      listRecentOrders(1),
+      rpc('mvw_order_operations', { p_order_ids: [] }),
+    ]);
+    if (!Array.isArray(operations) || operations.length !== 0) throw new OrderError('ORDER_STORAGE_UNAVAILABLE');
   } catch { throw new OrderError('ORDER_STORAGE_UNAVAILABLE'); }
 }

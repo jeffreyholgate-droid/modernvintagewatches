@@ -37,16 +37,26 @@ function EnquiryInformation({topic,profile,available}:GuideContent) {
   if(topic==='privacy') return <>
     <section className="space-y-3">
       <h2 className={heading}>Your email enquiry</h2>
-      <p className={body}>An enquiry link opens a draft in your email app. If you choose a watch, the subject includes the model and any reference shown. You can edit the draft before sending it.</p>
+      {seller && <address className={body+' not-italic break-words'}><SellerDetails seller={seller}/></address>}
+      <p className={body}>An enquiry link opens a draft in your email app. The subject identifies the watch and, where we have a single model reference, includes that reference. You can edit the draft before sending it.</p>
       <p className={body}>Modern Vintage Watches uses your email address, any name you provide and the contents of your message to answer your enquiry.{support?.endsWith('@gmail.com') && <> Our mailbox is hosted by <a className={link} href="https://policies.google.com/privacy">Google</a>.</>} Please leave out payment details, identity documents and your home address.</p>
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>Why we use your details</h2>
+      <p className={body}>If you ask for a quote, we use your details to take the steps you request before a possible purchase. For general questions, we rely on our legitimate interest in answering messages. We check availability with suppliers using the watch details alone.</p>
+      <p className={body}>You can browse without contacting us. We need a reply address to answer you. We keep correspondence while we work on your request and any agreed follow-up. Once that ends, we delete it unless we need a record to resolve a dispute or meet a legal obligation.</p>
     </section>
     <section className="space-y-3">
       <h2 className={heading}>When you browse</h2>
       <p className={body}>Vercel hosts our pages, watch photographs and fonts. Your browser sends your IP address and browser details to Vercel when it requests these files. We don’t use advertising or analytics cookies on this site.</p>
     </section>
     <section className="space-y-3">
-      <h2 className={heading}>Privacy enquiries</h2>
-      {privacy && <p className={body}>To ask about your information or request a copy, correction or deletion, email <Mailbox email={privacy}/>.</p>}
+      <h2 className={heading}>Where your information goes</h2>
+      <p className={body}>We rely on our legitimate interest in keeping the site secure and available. Our providers may process information outside the UK. Read about the safeguards used by <a className={link} href="https://vercel.com/legal/privacy-notice">Vercel</a>{support?.endsWith('@gmail.com') && <> and <a className={link} href="https://policies.google.com/privacy/frameworks?hl=en-GB">Google</a></>} or contact us for details.</p>
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>Your choices and rights</h2>
+      {privacy && <p className={body}>Email <Mailbox email={privacy}/> to ask for a copy, correction or deletion of your information. You can also ask us to restrict its use, object to processing based on legitimate interests or request a portable copy where that right applies.</p>}
       <p className={body}>You can also <a className={link} href="https://ico.org.uk/make-a-complaint/">raise a concern with the Information Commissioner’s Office</a>.</p>
     </section>
   </>;
