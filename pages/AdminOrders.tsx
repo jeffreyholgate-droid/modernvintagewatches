@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { fetchOrders, type AdminOrderSummary } from '../lib/api';
 import { formatPence } from '../lib/cart-pricing';
+import OrderMessage from './OrderMessage';
 import { OrderOperations, operationLabels } from './OrderOperations';
 
 const labels: Record<string, string> = {
@@ -79,6 +80,7 @@ const AdminOrders: React.FC = () => {
               } />}
               {order.status === 'payment_review' ? <p className="mt-5 text-sm text-amber-800">Check this payment in Stripe before purchasing, releasing stock or retrying payment.</p> : null}
               {order.status === 'pending_payment' ? <p className="mt-5 text-xs text-muted">Items remain reserved until payment or a verified checkout-expiry notification.</p> : null}
+              <OrderMessage order={order} />
             </article>
           ))}
         </div>}
