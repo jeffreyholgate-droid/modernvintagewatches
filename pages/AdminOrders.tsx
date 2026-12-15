@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { fetchOrders, type AdminOrderSummary } from '../lib/api';
 import { formatPence } from '../lib/cart-pricing';
 import OrderMessage from './OrderMessage';
+import SourcingFunds from './SourcingFunds';
 import { OrderOperations, operationLabels } from './OrderOperations';
 
 const labels: Record<string, string> = {
@@ -44,6 +45,7 @@ const AdminOrders: React.FC = () => {
         </div>
         <button onClick={() => setAttempt(n => n + 1)} disabled={loading} className="text-sm underline disabled:opacity-50">Refresh</button>
       </div>
+      {!loading&&!error&&orders.length>0&&<SourcingFunds orders={orders}/>}
       {loading ? <p role="status" className="py-12 text-muted">Loading orders…</p>
         : error ? <p role="alert" className="py-12 text-muted">Orders couldn’t be loaded. Check the database connection and order migration, then refresh.</p>
         : !orders.length ? <p className="py-12 text-muted">No orders recorded yet.</p>
