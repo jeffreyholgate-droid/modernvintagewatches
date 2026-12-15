@@ -7,6 +7,7 @@ import { Category, PublishState } from '../types';
 import { canTestCheckout, formatPence, publicPrice } from '../lib/cart-pricing';
 import { enquiryOnly } from '../lib/release-mode';
 import { storefrontPhotos } from '../lib/watch-photos';
+import { watchMatcher } from '../lib/watch-presentation.js';
 import { WatchPhoto } from './WatchPhoto';
 
 import { CollectionHeader, EmptyCollection, useCollectionFilter } from './CollectionHeader';
@@ -33,12 +34,8 @@ const PublicStore: React.FC = () => {
   }, [retry,generation]);
 
   const filtered = useMemo(() => {
-    const q = query.replace(/[\s-]+/g,'').toLowerCase();
-    const base = items.filter((item) => {
-      if (!q) return true;
-      const hay = `${item.titleBoutique || ''} ${item.titleRaw || ''}`.replace(/[\s-]+/g,'').toLowerCase();
-      return hay.includes(q);
-    });
+    const matches = watchMatcher(query);
+    const base = items.filter(item => matches(item.titleBoutique, item.titleRaw, item.description));
     const sorted = [...base].sort((a, b) => {
       if (sort === 'PRICE_ASC' || sort === 'PRICE_DESC') {
         const left = publicPrice(a)?.retailPricePence;

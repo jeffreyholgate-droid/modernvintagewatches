@@ -7,8 +7,7 @@ import {formatPence} from '../lib/cart-pricing.js';
 import type { VisibleModel as NewWatchListing } from '../lib/new-collection.js';
 import { enquiryOnly } from '../lib/release-mode.js';
 import { CollectionHeader, EmptyCollection, useCollectionFilter } from './CollectionHeader.js';
-
-const searchable=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
+import { watchMatcher } from '../lib/watch-presentation.js';
 
 function StockView({item,priority}:{item:NewWatchListing; priority:boolean}){
   const dialog=React.useRef<HTMLDialogElement>(null);
@@ -78,10 +77,10 @@ export default function NewWatches(){
      </div>}
   </section>;
 
-  const q=searchable(filters.query);
+  const matches=watchMatcher(filters.query);
   const brands=[...new Set<string>(items.map(item=>item.brand))].sort((a,b)=>a.localeCompare(b,'en-GB'));
   const rows=items.filter(item=>(!filters.brand||filters.brand===item.brand)
-    && searchable([item.brand,item.model,item.reference,item.note].join(' ')).includes(q));
+    && matches(item.brand,item.model,item.reference,item.note));
   if(filters.sort!=='DEFAULT')rows.sort((a,b)=>filters.sort==='PRICE_ASC'?a.estimatePence-b.estimatePence:b.estimatePence-a.estimatePence);
 
   return <div className="bg-page pt-24">

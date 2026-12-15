@@ -132,13 +132,19 @@ const PublicNavigation: React.FC = () => {
   const topic=pathname==='/ordering'?new URLSearchParams(search).get('topic'):null;
   const preOwned=pathname==='/pre-owned'||pathname.startsWith('/item/');
   const newWatches=pathname==='/new'||pathname.startsWith('/new/');
+  const pageKey=pathname+'?'+(topic ?? '');
+  const previousPage=React.useRef(pageKey);
   React.useEffect(()=>{
     const title=pathname==='/ordering'? (topic==='privacy'?'Privacy':topic==='help'?'Contact us':enquiryOnly?'Watch sourcing':topic==='returns'?'Returns':'How ordering works'):
       pathname==='/reviews'?'Customer reviews':pathname==='/bag'?'Your bag':pathname.startsWith('/checkout')?'Checkout':
       newWatches?'New watches':preOwned?'Pre-owned watches':'Watch collection';
     document.title=title+' | Modern Vintage Watches';
     window.scrollTo(0,0);
-  },[pathname,preOwned,newWatches,topic]);
+    if(previousPage.current!==pageKey){
+      previousPage.current=pageKey;
+      document.getElementById('main-content')?.focus({preventScroll:true});
+    }
+  },[pathname,preOwned,newWatches,topic,pageKey]);
 
   return (
     <nav className="bg-page border-b border-line fixed w-full top-0 z-50 shop-navigation" aria-label="Boutique">

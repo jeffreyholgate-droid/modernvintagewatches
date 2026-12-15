@@ -1,13 +1,14 @@
 // Produce a standalone, read-only site using only explicitly reviewed copy and
 // photographs. Build outside the sales workflow, without a database credential.
 import {createHash} from 'node:crypto';
-import {readFile,writeFile,mkdir,readdir,rename} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,readdir,rename,copyFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {build} from 'vite';
 import {stockCovers} from '../api/_lib/stock-covers.ts';
-import {supportEmail} from '../lib/business-profile.ts';
+import {enquiryBuildFields} from '../lib/business-profile.ts';
+import sharp from 'sharp';
 
 const project = fileURLToPath(new URL('..',import.meta.url));
 const source = process.argv[2];
@@ -17,8 +18,8 @@ assert(source && /^[a-f0-9]{64}$/.test(approved), 'Expected a review directory a
 const path=resolve(source);
 const outDir=join(project,'dist-enquiries');
 assert(!path.startsWith(outDir),'Keep the source outside the output directory');
-const email=supportEmail(process.env.VITE_MVW_SUPPORT_EMAIL);
-assert(email, 'Set a validated support address for customer enquiries');
+const profile=enquiryBuildFields(process.env,process.env.VERCEL_ENV==='production');
+const email=profile.VITE_MVW_SUPPORT_EMAIL;
 
 const content=await readFile(join(path,'index.json'));
 assert.equal(sha(content),approved,'Collection changed, review it again');
@@ -29,20 +30,44 @@ fields(catalogue,'examples models');
 assert(Array.isArray(examples) && examples.length && Array.isArray(models) && models.length);
 const kept=new Map();
 const identifiers=new Set();
-async function image(url){
+let portraitBytes=0, encodedBytes=0;
+async function image(url,portrait=false){
   const match=/^\/collection\/([a-f0-9]{64})\.(jpg|jpeg|png|webp)$/.exec(url);
   assert(match,'Expected a local photograph identified by its SHA-256');
   const name=url.slice('/collection/'.length);
   const bytes=await readFile(join(path,name));
   assert.equal(sha(bytes),match[1],'Photograph has changed');
+  // Leave originals and reference photos byte-for-byte intact. Only use a
+  // smaller portrait encoding when it reproduces every reviewed RGBA pixel.
+  if(portrait && name.endsWith('.png')){
+    portraitBytes+=bytes.length;
+    const meta=await sharp(bytes).metadata();
+    if(meta.format==='png' && meta.space==='srgb' && meta.depth==='uchar' &&
+      !meta.hasProfile && !meta.orientation && !meta.pages){
+      const packed=await sharp(bytes).webp({lossless:true,effort:3}).toBuffer();
+      if(packed.length<bytes.length){
+        const unpack=b=>sharp(b).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+        const [original,web]=await Promise.all([unpack(bytes),unpack(packed)]);
+        if(original.info.width===web.info.width && original.info.height===web.info.height &&
+          original.data.equals(web.data)){
+          const webName=sha(packed)+'.webp';
+          kept.set(webName,packed);
+          encodedBytes+=packed.length;
+          return '/collection/'+webName;
+        }
+      }
+    }
+    encodedBytes+=bytes.length;
+  }
   kept.set(name,bytes);
+  return url;
 }
 for(const item of examples){
   fields(item,'id titleBoutique description original portrait');
   assert(/^[a-z0-9-]+$/.test(item.id) && !identifiers.has(item.id) && item.portrait!==item.original);
   identifiers.add(item.id);
   await image(item.original);
-  await image(item.portrait);
+  item.portrait=await image(item.portrait,true);
 }
 for(const item of models){
   fields(item,'brand model reference note stockImage');
@@ -56,24 +81,50 @@ for(const item of models){
 for(const row of [...examples,...models]) for(const v of Object.values(row)){
   assert(typeof v==='string' && v.trim() && !/https?:|@|[<>£$]|supabase|token=|preview|sandbox|test checkout/i.test(v),'Private or unreviewed text');
 }
-const businessFields=['SUPPORT_EMAIL','PRIVACY_EMAIL','SELLER_TYPE','SELLER_NAME','BUSINESS_ADDRESS','RETURNS_ADDRESS'];
-const define=Object.fromEntries(businessFields.map(name=>{
-  const key='VITE_MVW_'+name;
-  return ['import.meta.env.'+key,JSON.stringify(process.env[key]||'')];
-}));
+const define=Object.fromEntries(Object.entries(profile).map(([key,value])=>['import.meta.env.'+key,JSON.stringify(value)]));
 await build({root:project,mode:'enquiries',envFile:false,define,build:{outDir,emptyOutDir:true,sourcemap:false}});
 const assets=await readdir(join(outDir,'assets'));
 assert(assets.every(n=>/^index-[\w-]+\.(js|css)$/.test(n)), 'Unexpected chunks in the customer bundle');
 const javascript=await readFile(join(outDir,'assets',assets.find(n=>n.endsWith('.js'))),'utf8');
 assert(javascript.includes(email) && javascript.includes('/collection/index.json'),'Missing enquiry config');
-assert(!/sk_(?:test|live)_|SUPABASE_SERVICE_ROLE_KEY|\/storage\/v1\/object\/sign\/|\/api\/auth\/login/.test(javascript),'Unexpected private dependency');
+assert(!/sk_(?:test|live)_|SUPABASE_SERVICE_ROLE_KEY|\/storage\/v1\/object\/sign\/|\/api\/|chronos_admin_token|mvw-admin-auth-change/.test(javascript),'Unexpected private dependency');
+const fontRoot=join(outDir,'assets');
+const fontRules=[];
+for(const [pkg,family,faces] of [
+  ['@fontsource-variable/inter','Inter',[['wght','normal']]],
+  ['@fontsource/libre-baskerville','Libre Baskerville',[['400','normal'],['400','italic'],['700','normal']]],
+]){
+  const base=join(project,'node_modules',pkg);
+  const slug=pkg.split('/').pop();
+  await copyFile(join(base,'LICENSE'),join(fontRoot,slug+'-license.txt'));
+  for(const [weight,style] of faces){
+    const name=slug+'-latin-'+weight+'-'+style+'.woff2';
+    const bytes=await readFile(join(base,'files',name));
+    const file=sha(bytes)+'.woff2';
+    await writeFile(join(fontRoot,file),bytes);
+    fontRules.push("@font-face{font-family:'"+family+"';font-weight:"+(weight==='wght'?'100 900':weight)+";font-style:"+style+";font-display:swap;src:url('/assets/"+file+"') format('woff2')}");
+  }
+}
+const fonts=fontRules.join('\n');
+const fontSheet=sha(fonts)+'.css';
+await writeFile(join(fontRoot,fontSheet),fonts);
+const home=join(outDir,'index.html');
+const page=await readFile(home,'utf8');
+assert(!/https?:\/\//i.test(page),'Remote dependencies in index.html');
+await writeFile(home,page.replace('</head>','    <link rel="stylesheet" href="/assets/'+fontSheet+'">\n</head>'));
 await mkdir(join(outDir,'collection'));
-await writeFile(join(outDir,'collection','index.json'),content);
+await writeFile(join(outDir,'collection','index.json'),JSON.stringify(catalogue));
 for(const [name,bytes] of kept)await writeFile(join(outDir,'collection',name),bytes);
 const {headers}=JSON.parse(await readFile(join(project,'vercel.json'),'utf8'));
 for(const header of headers[0].headers){
-  if(header.key==='Content-Security-Policy')header.value=header.value.replace('img-src \'self\' https: data: blob:',"img-src 'self' data:");
+  if(header.key==='Content-Security-Policy')header.value=header.value
+    .replace('img-src \'self\' https: data: blob:',"img-src 'self' data:")
+    .replace(/ https:\/\/(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com)/g,'');
 }
+if(!profile.VITE_MVW_SELLER_NAME)headers[0].headers.push({key:'X-Robots-Tag',value:'noindex, nofollow'});
+headers.push({source:'/collection/:hash([a-f0-9]{64}).:ext(jpg|jpeg|png|webp)',headers:[
+  {key:'Cache-Control',value:'private, max-age=31536000, immutable'},
+]});
 // An explicit runtime avoids the original Vercel project's retired default.
 await writeFile(join(outDir,'package.json'),JSON.stringify({private:true,engines:{node:'24.x'}}));
 await writeFile(join(outDir,'vercel.json'),JSON.stringify({
@@ -84,3 +135,4 @@ for(const file of ['index.html','collection','assets']){
   await rename(join(outDir,file),join(outDir,'site',file));
 }
 console.log('Checked %d examples, %d references and %d photos',examples.length,models.length,kept.size);
+console.log('Verified portraits: %d input bytes, %d delivered bytes',portraitBytes,encodedBytes);

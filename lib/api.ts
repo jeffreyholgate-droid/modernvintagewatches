@@ -186,7 +186,10 @@ export async function fetchAllItems() {
 }
 
 export async function fetchItem(id: string, admin = false) {
-  if (enquiryOnly && !admin) return (await enquiryCatalogue()).items.find(item => item.id === id) ?? null;
+  if (enquiryOnly) {
+    if (admin) throw new Error('Staff tools are unavailable on this site');
+    return (await enquiryCatalogue()).items.find(item => item.id === id) ?? null;
+  }
   const { item } = await request<{ item: any }>(
     `/api/item/${encodeURIComponent(id)}`,
     { method: "GET" },

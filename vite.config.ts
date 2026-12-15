@@ -10,12 +10,19 @@ export default defineConfig(({ mode,command }) => {
     return {
       // Keep staff-only studio assets out of the customer enquiry release.
       publicDir: enquiry ? false : 'public',
+      // Static reviews get only the validated fields passed by the release builder.
+      ...(enquiry ? {envPrefix:'MVW_ENQUIRY_PUBLIC_'} : {}),
       define: { 'import.meta.env.VITE_MVW_ENQUIRY_ONLY': JSON.stringify(enquiry ? '1' : '0') },
       server: {
         port: 3000,
         host: '0.0.0.0',
       },
-      plugins: [react()],
+      plugins: [react(), enquiry && {
+        name:'mvw-local-type',
+        transformIndexHtml:{order:'pre',handler(html:string){
+          return html.replace(/<link rel="stylesheet" href="https:\/\/(?:fonts\.googleapis\.com|cdnjs\.cloudflare\.com)\/[^"]+">/g,'');
+        }},
+      }],
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),

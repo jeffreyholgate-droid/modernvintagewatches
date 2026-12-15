@@ -27,7 +27,7 @@ function readInitial(): CartState {
   } catch { return { lines: [] }; }
 }
 
-export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const TradingCart: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<CartState>(() => readInitial());
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -76,6 +76,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }), [state]);
   return <CartContext.Provider value={api}>{children}</CartContext.Provider>;
 };
+
+// Keep quoting, order reconciliation and storage out of the static catalogue.
+function EnquiryCart({children}:{children:React.ReactNode}) {
+  function unavailable():never { throw new Error('Ordering is unavailable on this site'); }
+  return <CartContext.Provider value={{
+    state:{lines:[]},count:0,totalPence:null,add:unavailable,remove:unavailable,
+    removePaidItems:unavailable,setQty:unavailable,refreshPrices:unavailable,clear:unavailable,
+  }}>{children}</CartContext.Provider>;
+}
+
+export const CartProvider=enquiryOnly ? EnquiryCart : TradingCart;
 
 export function useCart(): CartApi {
   const ctx = useContext(CartContext);

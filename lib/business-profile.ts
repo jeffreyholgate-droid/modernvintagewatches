@@ -24,7 +24,7 @@ function ukAddress(value:unknown) {
   return text && /\p{L}.{3,}[ ,](?:GIR\s?0AA|[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b/iu.test(text) ? text : null;
 }
 
-export function checkBusinessProfile(env:Record<string,unknown>) {
+export function checkBusinessProfile(env:Record<string,unknown>, purpose:'trading'|'enquiries'='trading') {
   const issues:string[]=[];
   function required<T>(field:string,value:T|null) {
     if(value===null) issues.push(field);
@@ -37,7 +37,7 @@ export function checkBusinessProfile(env:Record<string,unknown>) {
   if(kind!=='sole-trader' && kind!=='limited-company') issues.push('VITE_MVW_SELLER_TYPE');
   const name=required('VITE_MVW_SELLER_NAME',publicText(env.VITE_MVW_SELLER_NAME,150));
   const address=required('VITE_MVW_BUSINESS_ADDRESS',ukAddress(env.VITE_MVW_BUSINESS_ADDRESS));
-  const returns=required('VITE_MVW_RETURNS_ADDRESS',ukAddress(env.VITE_MVW_RETURNS_ADDRESS));
+  const returns=purpose==='enquiries' ? null : required('VITE_MVW_RETURNS_ADDRESS',ukAddress(env.VITE_MVW_RETURNS_ADDRESS));
   let company:{number:string,jurisdiction:string,office:string} | null=null;
   if(kind==='limited-company') {
     const number=env.VITE_MVW_COMPANY_NUMBER;
@@ -55,3 +55,26 @@ export function checkBusinessProfile(env:Record<string,unknown>) {
 }
 
 export type BusinessProfile=ReturnType<typeof checkBusinessProfile>;
+
+// Only approved public fields reach the static site. A private review may omit
+// the seller identity altogether. Never silently accept a partial identity.
+export function enquiryBuildFields(env:Record<string,string|undefined>,requireSeller=false) {
+  const type=env.VITE_MVW_SELLER_TYPE;
+  const profile=checkBusinessProfile(env,'enquiries');
+  const identity=env.VITE_MVW_SELLER_NAME || env.VITE_MVW_BUSINESS_ADDRESS || type==='limited-company';
+  if (!profile.support || !profile.privacy || (type && !['sole-trader','limited-company'].includes(type)) ||
+      ((requireSeller || identity) && !profile.seller)) {
+    throw new Error('Invalid or incomplete public contact information. Check '+profile.issues.join(', '));
+  }
+  const {support,privacy,seller}=profile;
+  return {
+    VITE_MVW_SUPPORT_EMAIL:support,
+    VITE_MVW_PRIVACY_EMAIL:privacy,
+    VITE_MVW_SELLER_TYPE:type ?? '',
+    VITE_MVW_SELLER_NAME:seller?.name ?? '',
+    VITE_MVW_BUSINESS_ADDRESS:seller?.address ?? '',
+    VITE_MVW_COMPANY_NUMBER:seller?.company?.number ?? '',
+    VITE_MVW_REGISTERED_IN:seller?.company?.jurisdiction ?? '',
+    VITE_MVW_REGISTERED_OFFICE:seller?.company?.office ?? '',
+  };
+}

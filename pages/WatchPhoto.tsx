@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react';
+import { enquiryOnly } from '../lib/release-mode.js';
 import { maskPath, oakPhotoPath, studioPlacement, type DisplayPhoto as Photo } from '../lib/watch-photos';
 
 export function WatchPhoto({ photo, alt, eager = false, originalView = false, onReady }: {
@@ -11,9 +12,9 @@ export function WatchPhoto({ photo, alt, eager = false, originalView = false, on
   const [failedUrl, setFailedUrl] = useState<string>();
   const [squareUrl, setSquareUrl] = useState<string>();
   const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const mask = originalView ? undefined : photo?.mask;
+  const mask = originalView || enquiryOnly ? undefined : photo?.mask;
   const studio = mask && studioPlacement(mask);
-  const oak = !originalView && photo?.oak;
+  const oak = !enquiryOnly && !originalView && photo?.oak;
   const cream = !originalView && photo?.creamUrl;
   const espresso = !originalView && photo?.espressoUrl;
   const url = espresso || cream || (oak ? oakPhotoPath(oak) : photo?.url);

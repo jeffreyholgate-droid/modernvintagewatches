@@ -42,7 +42,7 @@ function EnquiryInformation({topic,profile,available}:GuideContent) {
     </section>
     <section className="space-y-3">
       <h2 className={heading}>When you browse</h2>
-      <p className={body}>Vercel hosts our pages and watch photographs. Your browser sends your IP address and browser details when it requests these files. If it loads fonts or icons from Google or Cloudflare, those providers also receive the request.</p>
+      <p className={body}>Vercel hosts our pages, watch photographs and fonts. Your browser sends your IP address and browser details to Vercel when it requests these files. We don’t use advertising or analytics cookies on this site.</p>
     </section>
     <section className="space-y-3">
       <h2 className={heading}>Privacy enquiries</h2>

@@ -3,13 +3,41 @@ import assert from 'node:assert/strict';
 import {createElement} from 'react';
 import {MemoryRouter} from 'react-router-dom';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {checkBusinessProfile} from '../lib/business-profile.js';
+import {checkBusinessProfile,enquiryBuildFields} from '../lib/business-profile.js';
 import {NewCollectionContext} from '../lib/new-collection.js';
 import {EnquiryGuide} from '../pages/Ordering.js';
 import {WatchEnquiry} from '../pages/WatchService.js';
 
 const support='help@fixture-shop.uk';
 const contact=checkBusinessProfile({VITE_MVW_SUPPORT_EMAIL:support});
+const identity={
+  VITE_MVW_SUPPORT_EMAIL:support,VITE_MVW_SELLER_TYPE:'sole-trader',
+  VITE_MVW_SELLER_NAME:'Fixture & Watches',VITE_MVW_BUSINESS_ADDRESS:'Fixture House, Sample Town, ZZ1 1ZZ',
+};
+test('an enquiry release needs no returns address and cannot bundle unrelated settings',()=>{
+  const filtered=enquiryBuildFields({...identity,VITE_MVW_RETURNS_ADDRESS:'Separate Personal Address, ZZ2 2ZZ',
+    VITE_MVW_REGISTERED_OFFICE:'Unrelated Office, ZZ1 1ZZ',VITE_OTHER_PRIVATE_DATA:'sensitive'},true);
+  assert.doesNotMatch(JSON.stringify(filtered),/RETURNS_ADDRESS|Separate Personal|Unrelated Office|sensitive/);
+  const profile=checkBusinessProfile(filtered,'enquiries');
+  assert.deepEqual(profile.issues,[]);
+  assert.equal(profile.seller?.returns,null);
+  assert.equal(profile.seller?.address,identity.VITE_MVW_BUSINESS_ADDRESS);
+  assert.equal(checkBusinessProfile(filtered).seller,null);
+  assert.match(guide('help',true,profile),/Fixture &amp; Watches/);
+});
+
+test('a missing identity is allowed for private review only, invalid fields always block the build',()=>{
+  const preview={VITE_MVW_SUPPORT_EMAIL:support,VITE_MVW_SELLER_TYPE:'sole-trader'};
+  assert.equal(enquiryBuildFields(preview).VITE_MVW_SELLER_NAME,'');
+  assert.throws(()=>enquiryBuildFields(preview,true),/VITE_MVW_SELLER_NAME/);
+  for(const input of [
+    {...preview,VITE_MVW_SELLER_NAME:'Seller'},
+    {...preview,VITE_MVW_BUSINESS_ADDRESS:'missing postcode'},
+    {...preview,VITE_MVW_PRIVACY_EMAIL:'bad'},
+    {...preview,VITE_MVW_SELLER_TYPE:'unknown'},
+    {...identity,VITE_MVW_SELLER_TYPE:'limited-company'},
+  ])assert.throws(()=>enquiryBuildFields(input),/Invalid or incomplete/);
+});
 function guide(topic='',available=true,profile=contact) {
   const route='/ordering?topic='+topic+'&email=intruder&seller=intruder';
   const value={available,items:[],state:'ready' as const,retry(){}};
@@ -40,6 +68,8 @@ test('privacy describes email and page requests and respects a separate privacy 
   assert.match(privacy,/mailto:privacy@fixture-shop\.uk/);
   assert.match(privacy,/draft in your email app/);
   assert.match(privacy,/IP address/);
+  assert.match(privacy,/photographs and fonts/);
+  assert.doesNotMatch(privacy,/Cloudflare/);
   assert.match(privacy,/ico.org.uk/);
   assert.doesNotMatch(privacy,/mailto:help@|Gmail|mailbox is hosted by/);
   const unset=checkBusinessProfile({VITE_MVW_SUPPORT_EMAIL:'bad?cc=intruder'});

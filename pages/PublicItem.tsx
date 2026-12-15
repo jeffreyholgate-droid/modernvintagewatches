@@ -6,6 +6,7 @@ import { enquiryOnly } from '../lib/release-mode';
 import { checkoutErrorMessage, checkoutNeedsPriceRefresh, hasCheckoutAttempt, requestCheckout, resumeExistingCheckout } from '../lib/checkout';
 import { canTestCheckout, formatPence, publicPrice, quotedCartLine } from '../lib/cart-pricing';
 import { storefrontPhotos, oakSourceUrl, type DisplayPhoto } from '../lib/watch-photos';
+import { galleryDescription, preOwnedReference } from '../lib/watch-presentation.js';
 import WatchService from './WatchService.js';
 import { WatchPhoto } from './WatchPhoto';
 
@@ -192,7 +193,7 @@ const PublicItem: React.FC = () => {
             </div>
 
             <p className="mt-3 text-xs text-muted leading-relaxed">{enquiryOnly ? 'Condition and accessories refer to the watch pictured and reflect the seller’s description.' : 'Condition and accessories are based on the seller’s listing. We check the watch in person before dispatch.'}</p>
-            <WatchService model={title} />
+            <WatchService model={title} reference={preOwnedReference(item.description)} />
           </div>
         </div>
       </div>
@@ -208,9 +209,10 @@ function WatchGallery({ photos, title }: { photos: DisplayPhoto[]; title: string
   const activeIndex = Math.min(index, Math.max(0, photos.length - 1));
   const selected = photos[activeIndex];
   const originalUrl = selected?.oak || selected?.creamUrl || selected?.espressoUrl ? oakSourceUrl(selected.url) : selected?.url;
+  const {alt,caption} = galleryDescription(photos.length > 1 ? `${title} · photo ${activeIndex + 1}` : title, selected, original);
   return <>
     <WatchPhoto photo={original && originalUrl ? { url: originalUrl, tone: 'original', creamUrl: selected?.creamUrl, espressoUrl: selected?.espressoUrl } : selected}
-      alt={photos.length > 1 ? `${title} · photo ${activeIndex + 1}` : title} eager originalView={original} />
+      alt={alt} eager originalView={original} />
     {photos.length > 1 && <div className="mt-3 flex flex-wrap gap-2" aria-label="Watch photos">
       {photos.map((photo, i) => <button key={photo.espressoUrl || photo.url} type="button" onClick={() => { setIndex(i); setOriginal(false); }}
         aria-label={`Show photo ${i + 1}`} aria-pressed={i === activeIndex}
@@ -219,9 +221,7 @@ function WatchGallery({ photos, title }: { photos: DisplayPhoto[]; title: string
       </button>)}
     </div>}
     <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
-      <p>{selected?.espressoUrl ? 'Dark leather studio portrait from the seller’s photograph.' :
-        selected?.creamUrl ? 'Cream studio portrait from the seller’s photograph.' :
-        selected?.oak ? 'Oak Study setting with the original watch photograph.' : 'Photos supplied by the source seller.'}</p>
+      {selected && <p aria-live="polite">{caption}</p>}
       {selected && (selected.espressoUrl || selected.creamUrl || selected.oak || selected.mask || selected.tone !== 'original') &&
         <button type="button" onClick={() => setOriginal(value => !value)} className="underline">
           {original ? 'Show studio version' : 'Show original photo'}
