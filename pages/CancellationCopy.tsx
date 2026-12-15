@@ -35,7 +35,7 @@ export function cancellationPreview(profile:BusinessProfile) {
   const notice=cancellationNotice(profile);
   return [
     'PRIVATE PREVIEW | FOR TESTING ONLY',
-    'Use fictional details. Do not send this copy.','',
+    'Use fictional details. Do not send this copy or post a watch.','',
     notice ?? ['Modern Vintage Watches | Sample cancellation form','',
       'Seller contact details are unavailable in this preview.','',fields].join('\r\n'),
   ].join('\r\n');
@@ -70,7 +70,7 @@ export default function CancellationCopy({profile}:{profile:BusinessProfile}) {
   const [failed,setFailed]=useState(false);
   return <section className="border border-line p-5 space-y-3" aria-labelledby="cancellation-heading">
     <h2 id="cancellation-heading" className="font-serif text-xl tracking-tight">Cancellation form</h2>
-    <p className="text-[.95rem] leading-7 text-stone-700">You can use this form or tell the seller clearly in your own words that you wish to cancel. Keep a copy of your notice.</p>
+    <p className="text-[.95rem] leading-7 text-stone-700">The form is optional. You can also tell MVW in your own words that you wish to cancel. Keep a copy of your notice.</p>
     <p className="text-sm leading-6 text-stone-700"><strong>For testing only.</strong> Use fictional details and do not send the sample. Saving or printing a copy sends nothing.</p>
     <div className="flex flex-wrap gap-x-6 text-sm">
       <a className="inline-flex items-center min-h-11 underline underline-offset-4" download="MVW-sample-cancellation-form.txt"

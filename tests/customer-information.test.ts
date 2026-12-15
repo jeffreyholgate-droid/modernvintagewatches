@@ -28,6 +28,20 @@ test('ordering identifies stock imagery, sourcing risk, UK delivery and test-onl
   assert.equal(screen('/ordering?topic=missing'),page);
 });
 
+test('the sourcing and delivery estimate covers personal inspection and distinguishes the final postal journey',()=>{
+  const html=screen('/ordering');
+  assert.match(html,/after you order/);
+  assert.match(html,/check availability before checkout and again before buying/);
+  assert.match(html,/test checkout never buys a watch/);
+  assert.match(html,/owner will personally inspect each watch before dispatch/);
+  assert.match(html,/7–10 calendar days from order to delivery/);
+  assert.match(html,/can’t guarantee a specific arrival date/);
+  assert.match(html,/eligible watches and destinations/);
+  assert.match(html,/Royal Mail Special Delivery/);
+  assert.match(html,/next working day service applies only to the final journey/);
+  assert.doesNotMatch(html,/fully insured|guaranteed delivery|automatically (buy|order)/i);
+});
+
 test('returns guidance separates distance cancellation from faulty goods and links to official sources',()=>{
   const html=screen('/ordering?topic=returns');
   assert.match(html,/general UK consumer rights/);
@@ -35,6 +49,22 @@ test('returns guidance separates distance cancellation from faulty goods and lin
   assert.match(html,/proof you sent it/);
   assert.match(html,/30 days/);
   assert.match(html,/www.gov.uk\/accepting-returns-and-giving-refunds/);
+});
+
+test('MVW covers tracked change-of-mind returns while preserving statutory remedies and preview restrictions',()=>{
+  const html=screen('/ordering?topic=returns');
+  assert.match(html,/MVW will pay for tracked return postage, including when you change your mind/);
+  assert.match(html,/day after the last item arrives/);
+  assert.match(html,/original payment method/);
+  assert.match(html,/The form is optional/);
+  assert.match(html,/repair or replacement at our expense/);
+  assert.match(html,/price reduction or a final right to reject/);
+  assert.match(html,/14 days starting on the day we agree/);
+  assert.match(html,/MVW offers no additional warranty/);
+  assert.match(html,/statutory rights are unaffected/);
+  assert.match(html,/Please do not post anything/);
+  assert.doesNotMatch(html,/responsible for return postage|fully insured/i);
+  assert.match(screen('/ordering?topic=help'),/MVW offers no additional warranty/);
 });
 
 test('help and privacy explain test payments, data storage and how to get support',()=>{
@@ -152,8 +182,20 @@ function downloadedCopy(profile:BusinessProfile){
   assert.equal(copy,cancellationPreview(profile));
   assert.match(copy,/FOR TESTING ONLY/);
   assert.match(copy,/Do not send/);
+  assert.match(copy,/or post a watch/);
   return copy;
 }
+
+test('sole trader support contact works while missing addresses keep cancellation samples anonymous',()=>{
+  const profile=checkBusinessProfile({VITE_MVW_SELLER_TYPE:'sole-trader',VITE_MVW_SUPPORT_EMAIL:fixture.VITE_MVW_SUPPORT_EMAIL});
+  assert.deepEqual(profile.issues,['VITE_MVW_SELLER_NAME','VITE_MVW_BUSINESS_ADDRESS','VITE_MVW_RETURNS_ADDRESS']);
+  assert.match(screen('/ordering?topic=help',false,profile),/mailto:help@fixture-shop.uk/);
+  assert.match(screen('/ordering?topic=privacy',false,profile),/mailto:help@fixture-shop.uk/);
+  const returns=screen('/ordering?topic=returns',false,profile);
+  assert.match(returns,/href="\/ordering\?topic=help"[^>]*>contact MVW/);
+  assert.doesNotMatch(returns,/Returns address|Registered office|mailto:/);
+  assert.doesNotMatch(downloadedCopy(profile),/@|ZZ1|ZZ2/);
+});
 
 test('incomplete profile only offers a clearly labelled cancellation rehearsal without a recipient',()=>{
   for(const profile of [checkBusinessProfile({}),checkBusinessProfile({...fixture,VITE_MVW_SELLER_NAME:''})]){

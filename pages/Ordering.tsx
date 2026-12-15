@@ -29,7 +29,7 @@ function Support({profile}:{profile:BusinessProfile}) {
     <p className={body}>{support
       ? <>For enquiries{privacy===support?', privacy requests':''} or complaints, email <Mailbox email={support}/>.</>
       : 'For help with this private preview, contact the person who shared the preview link with you.'}
-      {' '}Include the model and reference if you know them. Keep card details, addresses and payment links private.</p>
+      {' '}For watch enquiries, include the model and reference if you know them. Keep card details, addresses and payment links private.</p>
     {privacy && privacy!==support && <p className={body}>For privacy requests, email <Mailbox email={privacy}/>.</p>}
     {seller && <address className={body+' not-italic break-words'}><SellerDetails seller={seller}/></address>}
   </>;
@@ -43,14 +43,19 @@ function OrderingGuide({available}:{available:boolean}) {
       {available && <p className={body}>Our <Link className={link} to="/new">new collection</Link> uses stock photographs for the model shown. Prices are estimates. These watches are available to view only.</p>}
     </section>
     <section className="space-y-3">
-      <h2 className={heading}>When we source a watch</h2>
-      <p className={body}>The seller keeps the watch until we buy it. Our proposed order process checks the offer before checkout and again after payment. Adding a watch to your bag won’t reserve it with the seller.</p>
-      <p className={body}>If the watch sells elsewhere, we would stop the order and arrange a full refund. We would never substitute another watch without your agreement.</p>
+      <h2 className={heading}>Availability and sourcing</h2>
+      <p className={body}>When orders open, we’ll source your pre-owned watch after you order. We’ll check availability before checkout and again before buying it from the seller. Adding a watch to your bag won’t reserve it with the seller.</p>
+      <p className={body}>If the watch sells elsewhere, we’ll let you know and refund any payment for it in full. We won’t substitute another watch without your agreement. A test checkout never buys a watch.</p>
     </section>
     <section className="space-y-3">
-      <h2 className={heading}>Inspection and UK delivery</h2>
-      <p className={body}>Before dispatch, we plan to check the watch in person against the reference, condition and accessories described. A payment receipt alone cannot confirm that a watch has passed inspection.</p>
-      <p className={body}>Prices are in pounds sterling and include UK delivery. The preview shows no delivery dates because no watches are being dispatched.</p>
+      <h2 className={heading}>Personal inspection</h2>
+      <p className={body}>MVW’s owner will personally inspect each watch before dispatch, checking its reference, condition and included accessories against the listing.</p>
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>UK delivery</h2>
+      <p className={body}>Prices are in pounds sterling and include UK delivery. We estimate <strong>7–10 calendar days from order to delivery</strong>, including sourcing and inspection. We can’t guarantee a specific arrival date.</p>
+      <p className={body}>For eligible watches and destinations, we plan to use Royal Mail Special Delivery. Its next working day service applies only to the final journey from MVW to you, subject to posting times and postcode restrictions.</p>
+      <p className={body}>Read about <Link className={link} to="/ordering?topic=returns">tracked returns and refunds</Link>.</p>
     </section>
     <p className={body}>Using the test checkout? Read the <Link className={link} to="/ordering?topic=help">payment and checkout guide</Link>.</p>
   </>;
@@ -58,27 +63,32 @@ function OrderingGuide({available}:{available:boolean}) {
 
 function ReturnsGuide({profile}:{profile:BusinessProfile}) {
   return <>
-    {profile.seller && profile.support && <section className="space-y-3">
-      <h2 className={heading}>Returns enquiries</h2>
-      <p className={body}>Email <Mailbox email={profile.support}/> with any questions. Please do not send a watch during the preview.</p>
-      <address className={body+' not-italic break-words'}>Returns address · {profile.seller.returns}</address>
-    </section>}
     <section className="space-y-3">
       <h2 className={heading}>Changing your mind</h2>
-      <p className={body}>For an ordinary online watch purchase from a UK business, you can generally cancel before delivery or within 14 days starting the day after you receive the watch. You don’t need to give a reason.</p>
-      <p className={body}>Tell the seller clearly that you want to cancel. Keep a copy of your message. You then have another 14 days to send the watch back. Keep proof of postage and make sure the carrier covers watches for their full value.</p>
-      <p className={body}>You can inspect a watch as you would in a shop. Wearing it beyond that or altering the bracelet could reduce its value and affect your refund.</p>
+      <p className={body}>For an online watch order, you can generally cancel before delivery or within <strong>14 days</strong> starting the day after you receive the watch. If one order arrives in separate deliveries, count from the day after the last item arrives. You don’t need to give a reason.</p>
+      <p className={body}>Tell MVW clearly that you want to cancel and keep a copy of your message. You then have another 14 days to send the watch back. Send it promptly and keep proof of postage.</p>
+      <p className={body}>You can inspect the watch as you would in a shop. If further handling, such as wearing it out or altering the bracelet, reduces its value, your refund may reflect that loss.</p>
+    </section>
+    <section className="space-y-3">
+      <h2 className={heading}>Tracked returns at our expense</h2>
+      <p className={body}>When orders open, MVW will pay for tracked return postage, including when you change your mind. Contact us for the return instructions and the correct address before posting.</p>
+      <p className={body}>For questions about this policy, {profile.seller && profile.support
+        ? <>email <Mailbox email={profile.support}/></>
+        : <Link className={link} to="/ordering?topic=help">contact MVW</Link>}. Please do not send a watch during the preview.</p>
+      {profile.seller && <address className={body+' not-italic break-words'}>Returns address · {profile.seller.returns}</address>}
     </section>
     <CancellationCopy profile={profile}/>
     <section className="space-y-3">
-      <h2 className={heading}>When to expect a refund</h2>
-      <p className={body}>If you cancel the whole order, the refund includes the cost of standard delivery. When you send the watch back, the seller must normally refund you within 14 days of receiving it or receiving proof you sent it, whichever comes first.</p>
-      <p className={body}>For a change of mind, you can be responsible for return postage if the seller told you this before you bought the watch.</p>
+      <h2 className={heading}>Refunds after cancellation</h2>
+      <p className={body}>If you cancel the whole order, the refund includes standard delivery. We’ll use your original payment method unless you agree otherwise. There’s no refund fee.</p>
+      <p className={body}>We’ll refund you promptly and within 14 days of receiving the watch back or receiving proof you sent it, whichever comes first. If we haven’t sent it yet or we offer to collect it, the 14 days run from the day after you tell us you’re cancelling.</p>
     </section>
     <section className="space-y-3">
       <h2 className={heading}>A fault or a difference from the description</h2>
-      <p className={body}>These rights are separate from a change of mind and apply to pre-owned watches too. Age, price and disclosed wear matter when assessing condition. If goods are faulty or misdescribed, you generally have 30 days after delivery to reject them for a refund. Rights to a repair, replacement or other remedy can continue after that.</p>
-      <p className={body}>Contact the business that sold you the watch. It is responsible for reasonable return costs for faulty goods. Your statutory rights apply independently of any manufacturer’s warranty.</p>
+      <p className={body}>Contact MVW if a watch arrives faulty or differs from its description. Your statutory rights apply to pre-owned watches too. Age, price and disclosed wear matter when assessing condition.</p>
+      <p className={body}>You generally have <strong>30 days</strong> after delivery to reject a faulty or misdescribed watch for a refund. After that, you can usually ask for a repair or replacement at our expense. If neither is possible, an attempt fails or the remedy takes too long or causes significant inconvenience, you may be entitled to a price reduction or a final right to reject the watch.</p>
+      <p className={body}>For a valid rejection, we’ll refund you promptly and within 14 days starting on the day we agree you’re entitled to a refund.</p>
+      <p className={body}>MVW offers no additional warranty. Your statutory rights are unaffected, whether or not a manufacturer’s warranty applies.</p>
     </section>
     <p className={body}>Read the <a className={link} href="https://www.gov.uk/accepting-returns-and-giving-refunds">UK government guidance on returns</a> or get <a className={link} href="https://www.gov.uk/consumer-protection-rights">consumer advice</a>.</p>
   </>;
@@ -111,7 +121,7 @@ const questions = [
   ['What details should I use at checkout?', 'Use a Stripe test card and fictional contact and UK address details. Never enter a real card or personal address.'],
   ['What if I leave checkout?', 'In the same browser tab, choose “Resume last checkout” on the return page if it’s available. A watch may remain reserved in the preview while a test session is open.'],
   ['What if the payment status is unclear?', 'Use “Check payment again” on the confirmation page. If the result is still unclear, stop and ask for help before making another attempt.'],
-  ['Does a watch include a warranty, box or papers?', 'Check the individual description for included accessories. A stock photograph or original packaging alone cannot establish whether a warranty is valid or transferable.'],
+  ['Does a watch include a warranty, box or papers?', 'MVW offers no additional warranty. Your statutory rights are unaffected. Check the listing for the box, papers and any confirmed manufacturer’s warranty.'],
 ] as const;
 
 function HelpGuide({profile}:{profile:BusinessProfile}) {
@@ -156,7 +166,7 @@ export default function Ordering({profile=publicBusiness}:{profile?:BusinessProf
       <article className="max-w-2xl space-y-9">
         <p className="bg-[#f6f3ed] px-5 py-4 text-sm leading-6 text-stone-800">
           {page.key==='returns'
-            ? 'This guide covers general UK consumer rights. The private preview takes no real orders or payments, so there is nothing to return.'
+            ? 'Private preview. This guide covers general UK consumer rights and MVW’s planned returns service. We take no real orders or payments. Please do not post anything.'
             : 'Private preview. Orders are closed. If you try the Stripe test checkout, use test details only.'}
         </p>
         {page.key==='returns'?<ReturnsGuide profile={profile}/>:page.key==='privacy'?<PrivacyGuide profile={profile}/>:page.key==='help'?<HelpGuide profile={profile}/>:<OrderingGuide available={available}/>}
