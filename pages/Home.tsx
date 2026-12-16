@@ -10,7 +10,7 @@ import './boutique.css';
 
 export default function Home(){
   const [photoFailed,setPhotoFailed]=useState(false);
-  const {items,available}=useNewCollection();
+  const {items,available,showNewLink}=useNewCollection();
   const fresh=React.useMemo(()=>{
     const selection:VisibleModel[]=[];
     const preferred=['Grand Seiko','Herbelin','Maurice Lacroix','Seiko','Raymond Weil','Citizen'];
@@ -30,7 +30,7 @@ export default function Home(){
           ? 'Explore new and pre-owned watches. If you have a particular model in mind, we’ll check its availability and price for you.'
           : <>Explore pre-owned watches with their original photographs{available?', or browse new models selected by reference':''}.</>}</p>
         <div className="lead-links"><Link className="shop-button" to="/pre-owned">Explore pre-owned</Link>
-          {available&&<Link className="shop-button shop-outline" to="/new">Discover new watches</Link>}</div>
+          {showNewLink&&<Link className="shop-button shop-outline" to="/new">Discover new watches</Link>}</div>
       </div>
       {/* This is editorial photography. It must never open a listing or imply availability. */}
       {!photoFailed&&<figure className="lead-portrait">

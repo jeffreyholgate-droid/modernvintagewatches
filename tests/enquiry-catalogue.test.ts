@@ -33,6 +33,45 @@ test('an unmounted page cannot cancel a shared load and failed loads are retried
   assert.equal(attempts,2);
 });
 
+test('both collections load without AbortSignal.timeout, throwIfAborted or reason', async t=>{
+  const timeout=Object.getOwnPropertyDescriptor(AbortSignal,'timeout');
+  if(timeout){
+    t.after(()=>{Object.defineProperty(AbortSignal,'timeout',timeout)});
+    Reflect.deleteProperty(AbortSignal,'timeout');
+  }
+  const page=new AbortController();
+  Object.defineProperties(page.signal,{throwIfAborted:{value:undefined},reason:{value:undefined}});
+  let calls=0;
+  const read=createCatalogueReader(async()=>{calls++;return {items:[],models:[]}});
+  const [preOwned,models]=await Promise.all([read(),read(page.signal)]);
+  assert.equal(preOwned,models);
+  assert.equal(calls,1);
+  page.abort();
+  await assert.rejects(read(page.signal),{name:'AbortError'});
+});
+
+test('a slow shared request times out after 15 seconds and a successful retry clears its timer', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const signals:AbortSignal[]=[];
+  const read=createCatalogueReader(async signal=>{
+    signals.push(signal);
+    if(signals.length===1) await new Promise<void>((_,reject)=>{
+      signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+    });
+    return {items:[],models:[]};
+  });
+  const first=read(),second=read();
+  t.mock.timers.tick(14_999);
+  assert.equal(signals[0].aborted,false);
+  t.mock.timers.tick(1);
+  assert.equal(signals[0].aborted,true);
+  await Promise.all([first,second].map(waiting=>assert.rejects(waiting,{name:'TimeoutError'})));
+  assert.deepEqual(await read(),{items:[],models:[]});
+  assert.equal(signals.length,2);
+  t.mock.timers.tick(15_000);
+  assert.equal(signals[1].aborted,false);
+});
+
 test('protected collection uses its own session and provides no order or supplier data', async t => {
   const controller = new AbortController();
   const original = '/collection/original.jpg', portrait = '/collection/portrait.png';

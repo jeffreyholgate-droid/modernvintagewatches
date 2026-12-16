@@ -25,6 +25,11 @@ export async function enquiryCatalogue(signal?: AbortSignal) {
   return { items, models };
 }
 
+// Some browsers support fetch cancellation without AbortSignal's newer helpers.
+function checkAborted(signal?:AbortSignal) {
+  if(signal?.aborted) throw signal.reason ?? new DOMException('Request cancelled','AbortError');
+}
+
 // Both navigation and the individual pages use the same fixed, reviewed file.
 // Share it in this tab only. A component going away must not cancel another
 // component's request. A failed load must always be retryable.
@@ -32,17 +37,24 @@ export function createCatalogueReader(load=enquiryCatalogue, now=Date.now) {
   type Catalogue=Awaited<ReturnType<typeof enquiryCatalogue>>;
   let cached:{value:Catalogue; expires:number}|undefined;
   let pending:Promise<Catalogue>|undefined;
-  return async (signal?:AbortSignal)=>{
-    signal?.throwIfAborted();
-    if(cached && now()<cached.expires) return cached.value;
-    if(!pending) {
-      pending=load(AbortSignal.timeout(15_000)).then(value=>{
-        cached={value,expires:now()+15*60_000};
-        return value;
-      }).finally(()=>{pending=undefined});
+  async function request(){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(new DOMException('Collection timed out','TimeoutError')),15_000);
+    try {
+      const value=await load(controller.signal);
+      checkAborted(controller.signal);
+      cached={value,expires:now()+15*60_000};
+      return value;
+    } finally {
+      clearTimeout(timer);
     }
+  }
+  return async (signal?:AbortSignal)=>{
+    checkAborted(signal);
+    if(cached && now()<cached.expires) return cached.value;
+    if(!pending) pending=request().finally(()=>{pending=undefined});
     const catalogue=await pending;
-    signal?.throwIfAborted();
+    checkAborted(signal);
     return catalogue;
   };
 }

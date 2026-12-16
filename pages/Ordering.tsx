@@ -260,7 +260,7 @@ export default function Ordering({profile=publicBusiness}:{profile?:BusinessProf
 function GuideLayout({profile,pages,Content}:{
   profile:BusinessProfile; pages:typeof enquiryPages | typeof previewPages; Content:React.ComponentType<GuideContent>;
 }) {
-  const {available}=useNewCollection();
+  const {showNewLink}=useNewCollection();
   const [search] = useSearchParams();
   const page = pages.find(entry=>entry.key===search.get('topic')) ?? pages[0];
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -283,10 +283,10 @@ function GuideLayout({profile,pages,Content}:{
           className="flex items-center min-h-11 text-sm text-stone-600 hover:text-black aria-[current=page]:font-semibold aria-[current=page]:text-black aria-[current=page]:underline underline-offset-4">{label}</Link>)}
       </nav>
       <article className="max-w-2xl space-y-9">
-        <Content topic={page.key} profile={profile} available={available}/>
+        <Content topic={page.key} profile={profile} available={showNewLink}/>
         <div className="border-t border-line pt-6 flex flex-wrap gap-5 text-sm">
           <Link to="/pre-owned" className={link}>Browse pre-owned watches</Link>
-          {available && <Link to="/new" className={link}>Browse new watches</Link>}
+          {showNewLink && <Link to="/new" className={link}>Browse new watches</Link>}
         </div>
       </article>
     </div>

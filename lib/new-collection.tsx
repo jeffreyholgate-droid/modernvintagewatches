@@ -1,6 +1,7 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import type {NewWatchListing} from '../server/retailers/types.js';
 import type {ModelCard} from './enquiry-catalogue.js';
+import {enquiryOnly} from './release-mode.js';
 
 export type VisibleModel = NewWatchListing | (ModelCard & {estimatePence?:never});
 import {useCatalogueRefresh} from './useCatalogueRefresh.js';
@@ -12,7 +13,13 @@ type Collection = {
 type NewCollection = Collection & {available:boolean; retry:()=>void};
 const pending:Collection={items:[],state:'loading'};
 export const NewCollectionContext=createContext<NewCollection>({...pending,available:false,retry:()=>{}});
-export const useNewCollection=()=>useContext(NewCollectionContext);
+export function useNewCollection(){
+  const collection=useContext(NewCollectionContext);
+  // The static builder requires both collections. Keep the route to the
+  // retry screen visible during loading and network errors. The trading
+  // catalogue still depends on verified, unexpired offers.
+  return {...collection,showNewLink:enquiryOnly || collection.available};
+}
 
 // The public API already applies the preview and offer expiry rules. Share one
 // response across the menu, home page, collection and guide, including refreshes.

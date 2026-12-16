@@ -127,7 +127,7 @@ function CustomerMenu(){
 
 const PublicNavigation: React.FC = () => {
   const cart = useCart();
-  const {available}=useNewCollection();
+  const {showNewLink}=useNewCollection();
   const {pathname,search} = useLocation();
   const topic=pathname==='/ordering'?new URLSearchParams(search).get('topic'):null;
   const preOwned=pathname==='/pre-owned'||pathname.startsWith('/item/');
@@ -154,7 +154,7 @@ const PublicNavigation: React.FC = () => {
             <span className="shop-name">Modern Vintage Watches</span><span className="shop-initials">MVW</span>
           </Link>
           <Link to="/pre-owned" className="shop-section" aria-current={preOwned?'page':undefined}>Pre-owned</Link>
-          {available&&<Link to="/new" className="shop-section" aria-current={newWatches?'page':undefined}>New</Link>}
+          {showNewLink&&<Link to="/new" className="shop-section" aria-current={newWatches?'page':undefined}>New</Link>}
           <Link to="/ordering" className="shop-section shop-extra">{enquiryOnly?'Watch sourcing':'How ordering works'}</Link>
           <Link to="/reviews" className="shop-section shop-extra">Reviews</Link>
         </div>
@@ -234,7 +234,7 @@ const App: React.FC = () => {
 };
 
 function ShopFooter(){
-  const {available}=useNewCollection();
+  const {showNewLink}=useNewCollection();
   return <footer className="shop-footer">
           <div>
             <div><Link to="/" className="boutique-name">Modern Vintage Watches</Link>
@@ -243,7 +243,7 @@ function ShopFooter(){
             </div>
             <div><p className="eyebrow">Collections</p>
               <Link to="/pre-owned">Pre-owned watches</Link>
-              {available&&<Link to="/new">New watches</Link>}
+              {showNewLink&&<Link to="/new">New watches</Link>}
               <Link to="/reviews">Customer reviews</Link>
             </div>
             <div><p className="eyebrow">Client care</p>
