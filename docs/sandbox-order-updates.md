@@ -9,6 +9,10 @@
 
 The draft is generated entirely in the browser. It sends no email and never reserves an item, captures a payment, records fulfilment, creates a refund or calls a provider. It uses the first 12 hexadecimal characters of the order ID as a short display reference. Use the full internal ID for reconciliation. The display reference is neither an access credential nor proof of identity.
 
+The preview shows the proposed **Orders** address for payment, availability and delivery updates. Refund requests and confirmed refunds use **Returns**. A missing address is flagged in the preview. The sender is excluded from the download. The preview has no recipient and does not check whether Gmail can send from the address.
+
+When an operator releases a sourcing hold without making a purchase, the next draft is an **Availability update**. It refers to the same payment and includes the review revision in its filename. Keep the original **Order received** draft for comparison.
+
 The file includes UK-local checkout creation time, any saved operation time, the current stage, one selling price per watch and the original GBP total. Only the confirmed refund stage includes a refunded amount. The file intentionally omits seller titles, item IDs, costs, margins, sources, payment identifiers, customer details and operator notes. Missing or inconsistent amounts, unsupported stages and sessions without a linked Stripe test identifier disable export.
 
 ## Hand an order to another operator

@@ -73,6 +73,14 @@ const paid = {
   },
 } satisfies Record<OperationState,StageCopy>;
 
+// The first paid snapshot has no operation. An explicit awaiting_source
+// operation is a return to that stage after a sourcing hold was released.
+const resumed:StageCopy={
+  subject:'Availability update',
+  update:'We’re still checking availability for the same order. You don’t need to place the order again or make another payment.',
+  operator:'Confirm nothing was purchased during the earlier hold. Do not request a second payment.',
+};
+
 // Only a refund request carries a reason. A later reconciliation records
 // completion without that reason, so never infer it from the previous screen.
 function requestCopy(reason:RefundReason|null|undefined):StageCopy {
@@ -134,16 +142,14 @@ export function sandboxMessage(order:OrderSnapshot) {
     stage=order.status as keyof typeof prepayment;
   }
 
-  const {subject,update,operator}:StageCopy = stage==='refund_requested'
-    ? requestCopy(op?.refundReason) : {...prepayment,...paid}[stage];
+  const reopened=op?.state==='awaiting_source';
+  const {subject:summary,update,operator}:StageCopy = reopened ? resumed :
+    stage==='refund_requested' ? requestCopy(op?.refundReason) : {...prepayment,...paid}[stage];
+  const route:'returns'|'orders'=stage==='refund_requested'||stage==='refunded'?'returns':'orders';
   const ref='MVW-'+order.id.replaceAll('-','').slice(0,12).toUpperCase();
   const total=formatPence(order.totalPence);
-  const message=[
-    'SANDBOX DRAFT · DO NOT SEND',
-    'Modern Vintage Watches',
-    'No money has changed hands and no watch will be sent.',
-    '',
-    subject+' · '+ref,
+  const subject=summary+' · '+ref;
+  const body=[
     'Test checkout created '+dates.format(Date.parse(order.createdAt))+' (UK time)',
     ...(op?['Stage recorded '+dates.format(Date.parse(op.updatedAt))+' (UK time)']:[]),
     '',
@@ -155,11 +161,14 @@ export function sandboxMessage(order:OrderSnapshot) {
     '',
     'For internal review only. This draft is not a receipt or a contract.',
   ].join('\n');
+  const notice='No money has changed hands and no watch will be sent.';
+  const message=['SANDBOX DRAFT · DO NOT SEND','Modern Vintage Watches',notice,'',subject,body].join('\n');
   const checks=[
     'Refresh first. Match the full order ID, each line and the total to the original test checkout.',
     operator,
     ...handover[stage],
     'Log the evidence, any unresolved issue, the next action and who owns it in a secure handover record.',
   ];
-  return {message,operator,checks,fileName:ref+'-sandbox-'+stage+'.txt'};
+  const version=reopened?'review-'+op.revision+'-':'';
+  return {message,subject,body,notice,route,operator,checks,fileName:ref+'-sandbox-'+version+stage+'.txt'};
 }

@@ -4,6 +4,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {sandboxMessage} from '../lib/sandbox-message.js';
 import OrderMessage from '../pages/OrderMessage.js';
+import {checkBusinessProfile} from '../lib/business-profile.js';
 
 const order={
   id:'12345678-abcd-4567-9876-111122223333', createdAt:'2026-05-01T20:11:00Z',
@@ -97,4 +98,42 @@ test('only recorded refund reasons select outcome copy and the confirmed stage n
   assert.ok(sourced);
   assert.match(sourced.message,/Inspection is still to come/);
   assert.match(sourced.checks.join(' '),/only if every watch passes/);
+});
+
+test('returning to availability checks cannot present a second order or payment',()=>{
+  const first=sandboxMessage(order);
+  const resumed=sandboxMessage(state('awaiting_source'));
+  assert.ok(first&&resumed);
+  assert.match(first.subject,/Order received/);
+  assert.doesNotMatch(resumed.message,/Order received|payment recorded|Thank you for your order/i);
+  assert.match(resumed.subject,/Availability update/);
+  assert.match(resumed.body,/same order/);
+  assert.match(resumed.operator,/second payment/);
+  assert.notEqual(resumed.fileName,first.fileName);
+  assert.match(resumed.message,/Stage recorded/);
+});
+
+test('sandbox sender and subject stay consistent with the download without adding a recipient',()=>{
+  const profile=checkBusinessProfile({VITE_MVW_SUPPORT_EMAIL:'hello@fixture-shop.uk',
+    VITE_MVW_ORDERS_EMAIL:'orders@fixture-shop.uk',VITE_MVW_RETURNS_EMAIL:'returns@fixture-shop.uk'});
+  for(const input of [order,{...order,status:'payment_review'},state('awaiting_source'),state('sourced'),
+    state('dispatched'),state('refund_requested'),state('refunded')]){
+    const draft=sandboxMessage(input);
+    assert.ok(draft);
+    const refund=input.operation?.state.startsWith('refund');
+    assert.equal(draft.route,refund?'returns':'orders');
+    assert.match(draft.subject,/ · MVW-12345678ABCD$/);
+    assert.doesNotMatch(draft.subject,/[\r\n]/);
+    assert.ok(draft.message.includes(draft.subject+'\n'+draft.body));
+    const html=renderToStaticMarkup(createElement(OrderMessage,{order:input,profile}));
+    assert.ok(html.includes(refund?'returns@fixture-shop.uk':'orders@fixture-shop.uk'));
+    assert.ok(!html.includes(refund?'orders@fixture-shop.uk':'returns@fixture-shop.uk'));
+    assert.match(html,/No recipient/);
+    assert.match(html,/Sending disabled/);
+    assert.doesNotMatch(html,/mailto:|<form|private@|cs_test/);
+    assert.doesNotMatch(draft.message,/@fixture-shop|secret-id|private@/);
+  }
+  const missing=renderToStaticMarkup(createElement(OrderMessage,{order,profile:{ordersEmail:null,returnsEmail:null}}));
+  assert.match(missing,/No address configured/);
+  assert.doesNotMatch(missing,/mailto:|@fixture-shop/);
 });
