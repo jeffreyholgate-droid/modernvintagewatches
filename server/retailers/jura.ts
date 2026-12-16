@@ -18,21 +18,37 @@ function plain(html: string) {
     .replace(/&pound;|&#163;/gi, '£').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
 }
 type SaleCard = { path: string; pricePence: number; rrpPence: number };
-export function juraCards(html: string) {
+type SeenCard = SaleCard & { title: string };
+export function juraCards(html: string, seen = new Map<string, SeenCard | null>()) {
   const max = Number(/data-maxpage="(\d+)"/.exec(html)?.[1]);
   const parts = html.split(/<div class="product\s+/).slice(1);
   if (!max || !parts.length) throw Error('SALE_FORMAT');
-  const cards: SaleCard[] = [];
+  const pending = new Map<string, SaleCard>();
   for (const part of parts) {
-    if (!part.startsWith('in-stock ') || !part.includes('product__label--sale')) continue;
     const item = /product__info__title__link[^>]+href="(\/products\/[a-zA-Z0-9_-]+)"[^>]*>([^<]*)</.exec(part);
-    if (!item || ignored.test(item[1] + ' ' + plain(item[2]))) continue;
+    if (!item) continue;
+    const path = item[1], prior = seen.get(path);
+    if (prior === null) continue;
+    const title = plain(item[2]);
     const detail = plain(part.slice(part.indexOf('product__info__price'), part.indexOf('</p></div><span class="product__instock') + 200));
     const pair = /Now\s*(£[\d,.]+)\s*\/\s*RRP\s*(£[\d,.]+)\s+In Stock\b/i.exec(detail);
-    if (!pair) continue;
-    const pricePence = pence(pair[1]), rrpPence = pence(pair[2]);
-    if (qualifyingDiscount(pricePence,rrpPence)) cards.push({path:item[1], pricePence, rrpPence});
+    const pricePence = pence(pair?.[1] ?? ''), rrpPence = pence(pair?.[2] ?? '');
+    // Overlapping pages can repeat a product. Any conflicting or ineligible
+    // copy rules it out for this pass, even if a later copy matches again.
+    if (!part.startsWith('in-stock ') || !part.includes('product__label--sale') ||
+        ignored.test(path + ' ' + title) || !qualifyingDiscount(pricePence,rrpPence) ||
+        (prior && (prior.title !== title || prior.pricePence !== pricePence || prior.rrpPence !== rrpPence))) {
+      seen.set(path, null);
+      pending.delete(path);
+      continue;
+    }
+    if (!prior) {
+      const card = {path, pricePence, rrpPence};
+      seen.set(path, {...card, title});
+      pending.set(path, card);
+    }
   }
+  const cards = [...pending.values()].sort((a,b) => a.pricePence/a.rrpPence - b.pricePence/b.rrpPence);
   return { cards, max, checked: parts.length };
 }
 
@@ -68,8 +84,14 @@ export function juraDetail(card: SaleCard, html: string, checkedAt: string) {
 }
 
 export async function scanJura(): Promise<RetailScan> {
-  const offers: RetailOffer[] = [];
+  const seen = new Map<string, SeenCard | null>();
+  const verified: RetailOffer[] = [];
   let checked = 0;
+  // Later cards may invalidate an earlier detail check, including on a timeout.
+  const result = (complete: boolean, issue?: string): RetailScan => ({
+    offers: verified.filter(offer => seen.get(new URL(offer.url).pathname)),
+    checked, complete, ...(issue && {issue})
+  });
   const deadline = Date.now() + 40_000;
   const read = async (path: string) => {
     if (Date.now() >= deadline) throw Error('TIME');
@@ -89,19 +111,19 @@ export async function scanJura(): Promise<RetailScan> {
     let max = 1;
     for (let page=1; page<=max; page++) {
       if (page>8) throw Error('LIMIT');
-      const result = juraCards(await read(sale + (page>1 ? '?page='+page : '')));
-      max = result.max;
-      checked += result.checked;
-      for (const card of result.cards) {
+      const batch = juraCards(await read(sale + (page>1 ? '?page='+page : '')), seen);
+      max = batch.max;
+      checked += batch.checked;
+      for (const card of batch.cards) {
         const offer = juraDetail(card,await read(card.path),new Date().toISOString());
-        if (offer) offers.push(offer);
+        if (offer) verified.push(offer);
       }
     }
-    return {offers,checked,complete:true};
+    return result(true);
   } catch (error) {
     if (error instanceof Error && error.message === 'UK_MARKET') {
-      return { offers, checked, complete:false, issue:'Jura could not confirm the UK price. Check the delivery country and RRP.' };
+      return result(false,'Jura could not confirm the UK price. Check the delivery country and RRP.');
     }
-    return {offers,checked,complete:false,issue:'Jura Watches could not be checked in full. Recheck the sale and stock.'};
+    return result(false,'Jura Watches could not be checked in full. Recheck the sale and stock.');
   }
 }
