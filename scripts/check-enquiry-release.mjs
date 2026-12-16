@@ -75,6 +75,7 @@ export async function withCleanBuild(source,reviewedIndex,input,inspect){
     await mkdir(join(stage,'scripts'));
     for(const name of ['App.tsx','index.tsx','index.html','styles.css','types.ts','vite.config.ts',
       'package.json','tsconfig.json','postcss.config.cjs','tailwind.config.cjs','vercel.json','scripts/build-enquiries.mjs',
+      'scripts/check-enquiry-assets.mjs',
       'pages/editorial/gmt-pepsi-800.jpg','pages/editorial/gmt-pepsi-1600.jpg']){
       await copyFile(join(project,name),join(stage,name));
     }

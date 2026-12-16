@@ -9,6 +9,7 @@ import {spawnSync} from 'node:child_process';
 
 const cli=resolve('scripts/check-enquiry-release.mjs');
 const {packageDigest,preflight}=await import(pathToFileURL(cli).href);
+const {checkEnquiryAssets}=await import(pathToFileURL(resolve('scripts/check-enquiry-assets.mjs')).href);
 const contact={VITE_MVW_SUPPORT_EMAIL:'help@fixture-shop.uk',VITE_MVW_SELLER_TYPE:'sole-trader',
   VITE_MVW_SELLER_NAME:'Fixture & Watches',VITE_MVW_BUSINESS_ADDRESS:'Fixture House, Sample Town, ZZ1 1ZZ'};
 
@@ -83,4 +84,51 @@ test('a different reviewed input, changed package or new checkout script cannot 
   await assert.rejects(preflight([...args,fingerprint],contact),/approved package digest/);
   await writeFile(join(dir,'site/assets/index-checkout.js'),'fixture');
   await assert.rejects(preflight([...args,fingerprint],contact),/approved package digest/);
+});
+
+test('a second application chunk or private marker in customer copy holds the release',async t=>{
+  const {dir,js}=await fixture(t);
+  const site=join(dir,'site');
+  const css=join(dirname(js),'index-fixture.css');
+  const profile={...contact,VITE_MVW_PRIVACY_EMAIL:contact.VITE_MVW_SUPPORT_EMAIL};
+  const check=(catalogue={})=>checkEnquiryAssets(site,profile,catalogue);
+  await writeFile(js,'"/collection/index.json";"help@fixture-shop.uk"');
+  await writeFile(css,'body{}');
+  await check();
+  for(const name of ['index-extra.js','index-extra.css']){
+    const file=join(dirname(js),name);
+    await writeFile(file,'fixture');
+    await assert.rejects(check(),/one enquiry script/);
+    await rm(file);
+  }
+  await assert.rejects(check({note:'stripeSessionId'}),/private dependency/);
+  await writeFile(css,'body{background:url("/api/studio")}');
+  await assert.rejects(check(),/private dependency/);
+  await writeFile(css,'body{}');
+  await writeFile(join(site,'index.html'),'<a href="/admin/orders">Staff</a>');
+  await assert.rejects(check(),/private dependency/);
+  await writeFile(join(site,'index.html'),'<html></html>');
+  await writeFile(js,'"/collection/index.json";"help@fixture-shop.uk";"x-vercel-protection-bypass"');
+  await assert.rejects(check(),/private dependency/);
+});
+
+test('only exact configured public mailboxes can appear and both must be in the script',async t=>{
+  const {dir,js}=await fixture(t);
+  const profile={...contact,VITE_MVW_PRIVACY_EMAIL:'privacy+uk@fixture-shop.uk'};
+  await writeFile(join(dirname(js),'index-fixture.css'),'body{}');
+  const check=()=>checkEnquiryAssets(join(dir,'site'),profile,{});
+  const support='"/collection/index.json";"help@fixture-shop.uk"';
+  const both=support+';"privacy+uk@fixture-shop.uk"';
+  await writeFile(js,both);
+  await check();
+  await writeFile(js,support);
+  await assert.rejects(check(),/Missing enquiry config/);
+  for(const bad of [both.replace('help@','wronghelp@'),both+';"private@fixture-shop.uk"']){
+    await writeFile(js,bad);
+    await assert.rejects(check(),(error:Error)=>{
+      assert.match(error.message,/Unexpected mailbox/);
+      assert.doesNotMatch(error.message,/fixture-shop|wronghelp|private@/);
+      return true;
+    });
+  }
 });

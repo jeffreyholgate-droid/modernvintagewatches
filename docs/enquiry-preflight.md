@@ -2,6 +2,8 @@
 
 The release check runs offline with Node 24 and installed, locked dependencies. Use a trusted checkout of the exact source revision from the review. The check builds a temporary reference site from the reviewed input, then compares its complete file tree with the unpacked release. It never executes the candidate or writes to the shared build directory.
 
+The reference build expects one application script and one application stylesheet before the local font sheet is added. It checks the script, stylesheet, HTML and catalogue for known staff and payment markers and unexpected literal email addresses. The script must contain the exact configured support and privacy mailboxes. These checks catch common mistakes. Confirm each visible address and the recipient of the actual enquiry draft during the protected review.
+
 ## Review the candidate
 
 1. Use the public contact variables in [the enquiry build instructions](enquiry-release.md). A production candidate requires the legal seller identity, public address and monitored contact email. Keep returns-only addresses, payment credentials and deployment keys out of this step.

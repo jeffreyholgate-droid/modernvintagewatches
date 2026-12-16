@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {build} from 'vite';
 import {stockCovers} from '../api/_lib/stock-covers.ts';
 import {enquiryBuildFields} from '../lib/business-profile.ts';
+import {checkEnquiryAssets} from './check-enquiry-assets.mjs';
 import sharp from 'sharp';
 
 const project = fileURLToPath(new URL('..',import.meta.url));
@@ -19,7 +20,6 @@ const path=resolve(source);
 const outDir=join(project,'dist-enquiries');
 assert(!path.startsWith(outDir),'Keep the source outside the output directory');
 const profile=enquiryBuildFields(process.env,process.env.VERCEL_ENV==='production');
-const email=profile.VITE_MVW_SUPPORT_EMAIL;
 
 const content=await readFile(join(path,'index.json'));
 assert.equal(sha(content),approved,'Collection changed, review it again');
@@ -96,9 +96,7 @@ for(const name of assets){
   editorial.delete(size);
 }
 assert.equal(editorial.size,0,'Missing editorial photograph');
-const javascript=await readFile(join(outDir,'assets',assets.find(n=>n.endsWith('.js'))),'utf8');
-assert(javascript.includes(email) && javascript.includes('/collection/index.json'),'Missing enquiry config');
-assert(!/sk_(?:test|live)_|SUPABASE_SERVICE_ROLE_KEY|\/storage\/v1\/object\/sign\/|\/api\/|chronos_admin_token|mvw-admin-auth-change/.test(javascript),'Unexpected private dependency');
+await checkEnquiryAssets(outDir,profile,catalogue);
 const fontRoot=join(outDir,'assets');
 const fontRules=[];
 for(const [pkg,family,faces] of [
