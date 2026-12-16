@@ -33,6 +33,17 @@ function Mailbox({email}:{email:string}) {
 function EmailProviders({profile}:{profile:BusinessProfile}) {
   const names=profile.emailProviders;
   if(!names?.length) return null;
+  // Describe the MVW route only when the configured providers match it.
+  // Never derive a destination or a URL from the mailbox address.
+  const providers=new Set(names.map(name=>name.toLowerCase()));
+  const sendsViaMailjet=providers.has('mailjet');
+  if(providers.has('forward email') && providers.has('google') &&
+    providers.size===(sendsViaMailjet?3:2)) {
+    return <p className={body+' break-words'}>
+      <a className={link} href="https://forwardemail.net/en/privacy">Forward Email</a> routes your message to our business mailbox, hosted by Google.
+      {sendsViaMailjet && <> We may use <a className={link} href="https://www.mailjet.com/legal/privacy-policy/">Mailjet</a> to send individual replies.</>}
+    </p>;
+  }
   return <p className={body+' break-words'}>We use {new Intl.ListFormat('en-GB').format(names)} to handle email.</p>;
 }
 

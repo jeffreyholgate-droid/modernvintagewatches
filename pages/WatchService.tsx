@@ -5,29 +5,32 @@ import { supportEmail } from '../lib/business-profile.js';
 import { enquiryOnly } from '../lib/release-mode.js';
 import CopyEmail from './CopyEmail.js';
 
-export function enquiryHref(address: unknown, model: string, reference?: string) {
-  const recipient = supportEmail(address);
+function watchMessage(recipient: string | null, model: string, reference?: string) {
   if (!recipient) return null;
   // Supplier titles can be arbitrary text. Keep it on one line in a single encoded field.
-  const clean = (value: string) => Array.from(value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 155).join('');
+  const clean = (value: string) => Array.from(value.replace(/[\u0000-\u001f\u007f\ud800-\udfff]+/gu, ' ').replace(/\s+/g, ' ').trim()).slice(0, 155).join('');
   const name = clean(model);
   const ref = reference ? clean(reference) : '';
   if (!name) return null;
   const subject = 'MVW enquiry — ' + name + (ref && !name.includes(ref) ? ' · Ref. ' + ref : '');
-  return 'mailto:' + recipient + '?subject=' + encodeURIComponent(subject);
+  return {subject, href: 'mailto:' + recipient + '?subject=' + encodeURIComponent(subject)};
+}
+
+export function enquiryHref(address: unknown, model: string, reference?: string) {
+  return watchMessage(supportEmail(address), model, reference)?.href ?? null;
 }
 
 type Watch = {model: string; reference?: string};
 
 export function WatchEnquiry({model, reference, address}: Watch & {address: string | null}) {
   const recipient = supportEmail(address);
-  const href = enquiryHref(recipient, model, reference);
-  return <section className="mt-6 border-t border-line pt-5 text-sm leading-relaxed" aria-label="Watch enquiry">
+  const message = watchMessage(recipient, model, reference);
+  return <section key={message?.href ?? recipient} className="mt-6 border-t border-line pt-5 text-sm leading-relaxed" aria-label="Watch enquiry">
     {recipient ? <>
       <a className="inline-flex w-full items-center justify-center px-5 py-3.5 bg-[#172d29] hover:bg-[#284640] text-white font-medium transition-colors"
-        href={href ?? 'mailto:'+recipient}>Enquire about this watch</a>
+        href={message?.href ?? 'mailto:'+recipient}>Enquire about this watch</a>
       <p className="mt-3 text-stone-700">Opens your email app. You can also write to <span className="inline-block max-w-full break-all select-all">{recipient}</span>.</p>
-      <CopyEmail address={recipient}/>
+      <CopyEmail address={recipient} subject={message?.subject}/>
       <p className="mt-2 text-stone-700">An enquiry doesn’t reserve a watch or commit you to a purchase.</p>
     </> : <p className="text-stone-700">Email enquiries are currently unavailable.</p>}
     <Link to="/ordering?topic=privacy" className="inline-flex items-center min-h-11 underline underline-offset-4">How we use your information</Link>

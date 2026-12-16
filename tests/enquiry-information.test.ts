@@ -29,6 +29,23 @@ test('an enquiry release needs no returns address and cannot bundle unrelated se
   assert.match(guide('help',true,profile),/Fixture &amp; Watches/);
 });
 
+test('the enquiry notice distinguishes forwarding and optional replies without exposing a destination',()=>{
+  const notice=(names:string)=>guide('privacy',true,checkBusinessProfile({
+    ...identity,VITE_MVW_EMAIL_PROVIDERS:names,
+  },'enquiries'));
+  const incoming=notice('Forward Email, Google');
+  assert.match(incoming,/href="https:\/\/forwardemail\.net\/en\/privacy"/);
+  assert.match(incoming,/business mailbox, hosted by Google/);
+  assert.doesNotMatch(incoming,/mailjet|@gmail\.com/i);
+  const replies=notice('Mailjet, Google, Forward Email');
+  assert.match(replies,/href="https:\/\/www\.mailjet\.com\/legal\/privacy-policy\/"/);
+  assert.match(replies,/to send individual replies/);
+  assert.doesNotMatch(replies,/@gmail\.com|orders@|returns@|<form/i);
+  const other=notice('Forward Email, Google, Additional Mailbox');
+  assert.match(other,/Additional Mailbox/);
+  assert.doesNotMatch(other,/routes your message|mailjet/i);
+});
+
 test('custom mail processing names are explicit, plain text and separate from forwarding destinations',()=>{
   const input={...identity,VITE_MVW_EMAIL_PROVIDERS:'Sample & Co, Google'};
   const fields=enquiryBuildFields(input,true);
