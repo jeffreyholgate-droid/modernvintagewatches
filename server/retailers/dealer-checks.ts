@@ -1,4 +1,5 @@
 import { cleanOffer, pence, qualifyingDiscount } from './policy.js';
+import { isUkJuraMarket } from './jura.js';
 import type { RetailOffer } from './types.js';
 
 const unavailable = /\b(?:ex[ -]?display|pre[ -]?(?:owned|order|loved)|refurbished|second[ -]?hand|back[ -]?order|open[ -]?box|out of stock|sold out|used watch)\b/i;
@@ -32,7 +33,7 @@ export function recheckFrancisGaye(previous:RetailOffer,html:string):RetailOffer
   if(!cleanOffer(previous)||previous.rrpConflict||!qualifyingDiscount(price,rrp)||
     previous.retailer!=='Francis & Gaye'||!ref||!/^([A-Z0-9]+-){3}[A-Z0-9]+$/.test(ref)||
     !url.endsWith('-'+ref.toLowerCase())||!previous.title.startsWith('Maurice Lacroix ')||
-    !html.includes('Shopify.country = "GB";')||!html.includes('Shopify.currency = {"active":"GBP"')) return null;
+    !isUkJuraMarket(html)) return null;
   const p=product(html), o=p?.offers;
   if(p?.brand?.name!=='Maurice Lacroix'||p.sku!==ref||p.url!==url||!/\bwatch\b/i.test(p.name)||
     unavailable.test(p.name+' '+(p.description??''))||o?.['@type']!=='Offer'||o.priceCurrency!=='GBP'||

@@ -19,7 +19,7 @@ const pair='<sale-price><span>Sale price</span>£600</sale-price><compare-at-pri
 const card='<product-card><a href="'+path+'">'+title+'</a>'+pair+'</product-card>';
 const scan=async(id:string,links:string,detail:string)=>{
   const seen:string[]=[];
-  const query=id==='watchnation'?'?country=GB':'';
+  const query=['watchnation','francis-gaye'].includes(id)?'?country=GB':'';
   const result=await scanExtraShop(id,async url=>{
     seen.push(url);
     if(url===listing(id)+query)return wrap(listing(id),links);
@@ -92,6 +92,15 @@ const fgPage=()=>{
     '<inventory-status><span class="inventory-status-low-stock"></span><span class="inventory-status-sold-out hidden"></span></inventory-status>'+
     '<input type="hidden" name="id" value="42"><button ref="addToCartButton" type="submit">Buy</button>');
 };
+test('Francis & Gaye requests and verifies UK pricing for both collection and product pages',async()=>{
+  const id='francis-gaye',r=await scan(id,fgCard,fgPage());
+  assert.deepEqual(r.seen,[listing(id)+'?country=GB',detailUrl(id)+'?country=GB']);
+  assert.equal(r.offers[0].url,detailUrl(id));
+  assert.equal((await scan(id,fgCard,fgPage()+'<script>Shopify.country="US";</script>')).offers.length,0);
+  const result=await scanExtraShop(id,async()=>wrap(listing(id),fgCard).replace('"GBP"','"EUR"'),at);
+  assert.equal(result.checked,0);
+  assert.match(result.issue!,/UK delivery market/);
+});
 test('Francis & Gaye requires matching inventory and RRP on the card and on the same variant detail page',async()=>{
   const d=fgPage();
   const r=await scan('francis-gaye',fgCard,d);assert.equal(r.offers.length,1);

@@ -1,4 +1,5 @@
 import { cleanOffer, pence, qualifyingDiscount } from './policy.js';
+import { isUkJuraMarket } from './jura.js';
 import type { RetailOffer } from './types.js';
 
 // Only renew reviewed Rotary Lumen offers. Rubicon's collection cards use
@@ -15,8 +16,7 @@ export function recheckRubicon(previous: RetailOffer, html: string): RetailOffer
 
   const source = html.replace(/<!--[\s\S]*?-->/g, '');
   const scripts = [...source.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi)];
-  if (scripts.length !== 1 || !source.includes('Shopify.country = "GB";') ||
-      !source.includes('Shopify.currency = {"active":"GBP"')) return null;
+  if (scripts.length !== 1 || !isUkJuraMarket(source)) return null;
   let product;
   try { product = JSON.parse(scripts[0][1]); } catch { return null; }
   const offer = Array.isArray(product?.offers) && product.offers.length === 1 && product.offers[0];

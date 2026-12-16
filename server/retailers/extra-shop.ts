@@ -186,8 +186,8 @@ export async function scanExtraShop(id:string, read:RetailRead, checkedAt:string
   const root=new URL(shop.url).origin;
   const url=shop.url;
   // A hosted scan may default to another delivery market. Request the UK
-  // view independently on each WatchNation page. Keep canonical links clean.
-  const market=id==='watchnation'?'?country=GB':'';
+  // view independently on both collection and product pages. Keep canonical links clean.
+  const market=id==='watchnation'||id==='francis-gaye'?'?country=GB':'';
   const offers:RetailOffer[]=[],candidates:Candidate[]=[];
   const result=(checked:number,issue:string):RetailScan=>({checked,offers,...(candidates.length?{candidates}:{}),complete:false,issue});
   const html=await read(url+market);

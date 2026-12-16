@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recheckRubicon } from '../server/retailers/rubicon.js';
+import { checkProducts } from '../server/retailers/recheck.js';
 import type { RetailOffer } from '../server/retailers/types.js';
 
 const previous: RetailOffer = {
@@ -43,6 +44,17 @@ test('Rubicon renews only the timestamp for the matching UK Rotary and its singl
   for (const url of [previous.url.replace('https:', 'http:'), previous.url.replace('.com', '.com.example'),
     previous.url + '?variant=123', previous.url.replace('rgb10011-03', 'rgb10010-06')]) {
     assert.equal(recheckRubicon({ ...previous, url }, markup().replaceAll(previous.url, url)), null);
+  }
+});
+
+test('Rubicon requests GB without changing the stored product link or accepting ambiguous markets', async () => {
+  const reads: string[] = [];
+  const result = await checkProducts([previous], () => async url => { reads.push(url); return markup(); });
+  assert.deepEqual(reads, [previous.url + '?country=GB']);
+  assert.deepEqual([...result.attempted], [previous.url]);
+  assert.deepEqual(result.offers, [{ ...previous, checkedAt: result.offers[0].checkedAt }]);
+  for (const other of ['Shopify.country="US";', 'Shopify.currency={"active":"CAD"};']) {
+    assert.equal(recheckRubicon(previous, markup() + '<script>' + other + '</script>'), null);
   }
 });
 

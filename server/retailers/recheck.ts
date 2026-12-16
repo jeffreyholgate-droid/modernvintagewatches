@@ -34,9 +34,12 @@ export async function checkProducts(rows:RetailOffer[],reader=retailerReader, pe
     if(!batch.length) return;
     const read=reader(partner.id);
     const manufacturer=partner.id==='wos'?reader('seiko-uk'):undefined;
+    // Only the Shopify request carries the UK delivery market. Keep the saved
+    // canonical URL for offer identity, the approval signature and pending checks.
+    const market=partner.id==='francis-gaye'||partner.id==='rubicon'?'?country=GB':'';
     for(const row of batch){
       try {
-        const html=await read(row.url);
+        const html=await read(row.url+market);
         attempted.add(row.url);
         const list=manufacturer&&await manufacturer(seikoPage(row)!);
         const fresh=partner.verify(row,html,list);

@@ -28,6 +28,17 @@ test('Francis & Gaye requires unchanged watch, explicit RRP, available variant a
   }
   assert.equal(checkPartner({...watch,url:watch.url+'?redirect=elsewhere'}),undefined);
 });
+test('Francis & Gaye renews the canonical URL only after a verified UK response',async()=>{
+  const reads:string[]=[];
+  const result=await checkProducts([watch],()=>async url=>{reads.push(url);return html});
+  assert.deepEqual(reads,[watch.url+'?country=GB']);
+  assert.deepEqual([...result.attempted],[watch.url]);
+  assert.deepEqual(result.offers,[{...watch,checkedAt:result.offers[0].checkedAt}]);
+  for(const invalid of [html+'Shopify.country="US";',html+'Shopify.currency={"active":"EUR"};',
+    html.replace('Shopify.country = "GB";','<!-- Shopify.country = "GB"; -->')]){
+    assert.equal(recheckFrancisGaye(watch,invalid),null);
+  }
+});
 const model='SSJ013J1';
 const seiko={...watch,retailer:'Watches of Switzerland',title:'Seiko Astron GPS',reference:model,rrpEvidence:'Seiko UK RRP £1960',
   pricePence:125000,rrpPence:196000,url:'https://www.watches-of-switzerland.co.uk/Seiko-Astron-GPS-Solar-41mm-Mens-Watch-Blue-SSJ013J1/p/17401075'};
