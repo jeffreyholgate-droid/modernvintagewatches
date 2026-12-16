@@ -107,6 +107,8 @@ test('seller identity, separate return location and privacy mailbox are consiste
   const profile=checkBusinessProfile(fixture);
   assert.deepEqual(profile.issues,[]);
   assert.equal(profile.privacy,profile.support);
+  assert.equal(profile.ordersEmail,profile.support);
+  assert.equal(profile.returnsEmail,profile.support);
   const footer=renderToStaticMarkup(createElement(SellerFooter,{profile}));
   const help=screen('/ordering?topic=help&name=intruder',true,profile);
   for(const html of [footer,help]){
@@ -121,6 +123,37 @@ test('seller identity, separate return location and privacy mailbox are consiste
   const separate=checkBusinessProfile({...fixture,VITE_MVW_PRIVACY_EMAIL:'privacy@fixture-shop.uk'});
   assert.match(screen('/ordering?topic=privacy',true,separate),/mailto:privacy@fixture-shop.uk/);
   assert.match(screen('/ordering?topic=privacy',true,profile),/mailto:help@fixture-shop.uk/);
+  assert.doesNotMatch(help,/order questions|returns and cancellations/);
+  assert.doesNotMatch(screen('/ordering?topic=privacy',true,profile),/to handle email/);
+});
+
+test('sales help and cancellation copies use only the configured addresses for their roles',()=>{
+  const profile=checkBusinessProfile({...fixture,VITE_MVW_ORDERS_EMAIL:'orders@fixture-shop.uk',
+    VITE_MVW_RETURNS_EMAIL:'returns@fixture-shop.uk',VITE_MVW_PRIVACY_EMAIL:'privacy@fixture-shop.uk',
+    VITE_MVW_EMAIL_PROVIDERS:'Sample Forwarder, Sample Mail'});
+  assert.deepEqual(profile.issues,[]);
+  const help=screen('/ordering?topic=help&orders=intruder&returns=intruder',true,profile);
+  for(const local of ['help','orders','returns','privacy']) assert.ok(help.includes('mailto:'+local+'@fixture-shop.uk'));
+  assert.doesNotMatch(help,/intruder/);
+  const privacy=screen('/ordering?topic=privacy',true,profile);
+  assert.match(privacy,/Sample Forwarder and Sample Mail to handle email/);
+  assert.match(privacy,/mailto:privacy@/);
+  assert.doesNotMatch(privacy,/orders@|returns@/);
+  const page=screen('/ordering?topic=returns',true,profile);
+  assert.match(page,/mailto:returns@fixture-shop.uk/);
+  const copy=downloadedCopy(profile);
+  assert.ok(copy.includes(fixture.VITE_MVW_BUSINESS_ADDRESS));
+  assert.match(copy,/returns@fixture-shop.uk/);
+  assert.doesNotMatch(copy,/Warehouse|orders@|help@|privacy@/);
+  const footer=renderToStaticMarkup(createElement(SellerFooter,{profile}));
+  assert.match(footer,/mailto:help@fixture-shop.uk/);
+  assert.doesNotMatch(footer,/orders@|returns@/);
+});
+
+test('a configured returns mailbox cannot bypass an incomplete seller profile',()=>{
+  const profile=checkBusinessProfile({...fixture,VITE_MVW_RETURNS_ADDRESS:'',VITE_MVW_RETURNS_EMAIL:'returns@fixture-shop.uk'});
+  assert.equal(cancellationNotice(profile),null);
+  for(const topic of ['returns','help']) assert.doesNotMatch(screen('/ordering?topic='+topic,true,profile),/returns@/);
 });
 
 test('incomplete or malformed profile withholds identity and return address while retaining safe contacts',()=>{
@@ -131,12 +164,14 @@ test('incomplete or malformed profile withholds identity and return address whil
     {VITE_MVW_SELLER_NAME:'TBC'}, {VITE_MVW_SELLER_NAME:'Brand\nBrand'},
     {VITE_MVW_BUSINESS_ADDRESS:'Private location'}, {VITE_MVW_RETURNS_ADDRESS:'same'},
     {VITE_MVW_PRIVACY_EMAIL:'a@example.com'}, {VITE_MVW_SUPPORT_EMAIL:'javascript:alert(1)'},
+    {VITE_MVW_ORDERS_EMAIL:'orders@fixture-shop.uk?bcc=intruder'}, {VITE_MVW_RETURNS_EMAIL:'returns@fixture-shop.uk\nBcc:intruder'},
+    {VITE_MVW_EMAIL_PROVIDERS:'sample@fixture-shop.uk'},
   ]){
     const profile=checkBusinessProfile({...fixture,...overrides});
     assert.deepEqual(profile.issues,Object.keys(overrides));
     assert.equal(profile.seller,null);
     assert.doesNotMatch(screen('/ordering?topic=returns',true,profile),/Fixture Warehouse/);
-    assert.doesNotMatch(screen('/ordering?topic=help',true,profile),/Fixture House|javascript:|<script>/);
+    assert.doesNotMatch(screen('/ordering?topic=help',true,profile),/Fixture House|javascript:|<script>|intruder/);
     if(!overrides.VITE_MVW_SUPPORT_EMAIL) assert.equal(profile.support,fixture.VITE_MVW_SUPPORT_EMAIL);
   }
 });

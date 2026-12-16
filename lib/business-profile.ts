@@ -24,6 +24,17 @@ function ukAddress(value:unknown) {
   return text && /\p{L}.{3,}[ ,](?:GIR\s?0AA|[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2})\b/iu.test(text) ? text : null;
 }
 
+// Publish names only. A custom email domain does not identify its forwarder
+// or mailbox host. Never build provider links from these public inputs.
+function providerNames(value:unknown) {
+  const input=publicText(value,240);
+  if(!input) return null;
+  const names=input.split(',').map(name=>name.trim());
+  if(names.length>6 || names.some(name=>!publicText(name,80) ||
+    !/^[\p{L}\p{N}][\p{L}\p{M}\p{N}&'’. -]*$/u.test(name) || /\.\S/u.test(name))) return null;
+  return names;
+}
+
 export function checkBusinessProfile(env:Record<string,unknown>, purpose:'trading'|'enquiries'='trading') {
   const issues:string[]=[];
   function required<T>(field:string,value:T|null) {
@@ -33,6 +44,14 @@ export function checkBusinessProfile(env:Record<string,unknown>, purpose:'tradin
   const support=required('VITE_MVW_SUPPORT_EMAIL',supportEmail(env.VITE_MVW_SUPPORT_EMAIL));
   const privacy=env.VITE_MVW_PRIVACY_EMAIL
     ? required('VITE_MVW_PRIVACY_EMAIL',supportEmail(env.VITE_MVW_PRIVACY_EMAIL)) : support;
+  function salesContact(key:string) {
+    if(purpose==='enquiries') return null;
+    return env[key] ? required(key,supportEmail(env[key])) : support;
+  }
+  const ordersEmail=salesContact('VITE_MVW_ORDERS_EMAIL');
+  const returnsEmail=salesContact('VITE_MVW_RETURNS_EMAIL');
+  const emailProviders=env.VITE_MVW_EMAIL_PROVIDERS
+    ? required('VITE_MVW_EMAIL_PROVIDERS',providerNames(env.VITE_MVW_EMAIL_PROVIDERS)) : [];
   const kind=env.VITE_MVW_SELLER_TYPE;
   if(kind!=='sole-trader' && kind!=='limited-company') issues.push('VITE_MVW_SELLER_TYPE');
   const name=required('VITE_MVW_SELLER_NAME',publicText(env.VITE_MVW_SELLER_NAME,150));
@@ -51,7 +70,8 @@ export function checkBusinessProfile(env:Record<string,unknown>, purpose:'tradin
   }
   // Keep the existing preview contact usable even if the rest is incomplete.
   // Never show a partial legal identity or a guessed return address.
-  return {support,privacy,issues, seller:issues.length ? null : {name,address,returns,company}};
+  return {support,privacy,ordersEmail,returnsEmail,emailProviders,issues,
+    seller:issues.length ? null : {name,address,returns,company}};
 }
 
 export type BusinessProfile=ReturnType<typeof checkBusinessProfile>;
@@ -62,7 +82,7 @@ export function enquiryBuildFields(env:Record<string,string|undefined>,requireSe
   const type=env.VITE_MVW_SELLER_TYPE;
   const profile=checkBusinessProfile(env,'enquiries');
   const identity=env.VITE_MVW_SELLER_NAME || env.VITE_MVW_BUSINESS_ADDRESS || type==='limited-company';
-  if (!profile.support || !profile.privacy || (type && !['sole-trader','limited-company'].includes(type)) ||
+  if (!profile.support || !profile.privacy || !profile.emailProviders || (type && !['sole-trader','limited-company'].includes(type)) ||
       ((requireSeller || identity) && !profile.seller)) {
     throw new Error('Invalid or incomplete public contact information. Check '+profile.issues.join(', '));
   }
@@ -70,6 +90,7 @@ export function enquiryBuildFields(env:Record<string,string|undefined>,requireSe
   return {
     VITE_MVW_SUPPORT_EMAIL:support,
     VITE_MVW_PRIVACY_EMAIL:privacy,
+    VITE_MVW_EMAIL_PROVIDERS:profile.emailProviders.join(','),
     VITE_MVW_SELLER_TYPE:type ?? '',
     VITE_MVW_SELLER_NAME:seller?.name ?? '',
     VITE_MVW_BUSINESS_ADDRESS:seller?.address ?? '',

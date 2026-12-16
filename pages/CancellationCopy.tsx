@@ -22,12 +22,12 @@ const fields=[
 ].join('\r\n');
 
 // The only inputs are approved public settings. No checkout or customer data.
-export function cancellationNotice({seller,support,issues}:BusinessProfile) {
-  if(issues.length || !seller || !support) return null;
+export function cancellationNotice({seller,returnsEmail,issues}:BusinessProfile) {
+  if(issues.length || !seller || !returnsEmail) return null;
   return [
     'Modern Vintage Watches | Cancellation form','',
     'To '+seller.name+' trading as Modern Vintage Watches',
-    seller.address,support,'',fields,
+    seller.address,returnsEmail,'',fields,
   ].join('\r\n');
 }
 

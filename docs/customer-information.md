@@ -14,7 +14,7 @@ Last reviewed on 15 December 2026. This is the internal implementation record fo
 
 ## Owner decisions for launch
 
-- MVW operates as a sole trader. The owner has confirmed a monitored mailbox. Use the public support setting below and verify the recipient in the built site. The legal name, operating address and return address are still outstanding.
+- MVW operates as a sole trader. Confirm monitoring and two-way delivery for each public mailbox and verify the recipient in the built site. The legal name, operating address and return address are still outstanding.
 - For pre-owned watches, check availability before checkout and again before sourcing after the order. The owner personally inspects each watch before dispatch. Record the reference, condition and included items. The private preview makes no real purchases.
 - The estimated 7–10 days run from order to delivery, including sourcing and inspection. This guide interprets days as calendar days. Confirm the estimate against actual supplier and dispatch performance. For eligible watches and destinations, use [Royal Mail Special Delivery](https://www.royalmail.com/sending/uk/special-delivery-guaranteed-1pm) for the final journey only. Check acceptance times, collection arrangements and postcodes. No insurance arrangement has been confirmed.
 - MVW pays for tracked returns, including changes of mind. Confirm the safe return method and costs before launch. MVW offers no additional voluntary warranty. Statutory rights remain in place.
@@ -25,8 +25,11 @@ Only enter verified information approved for public display. **Every Vite value 
 
 | Build variable | What to provide |
 | --- | --- |
-| `VITE_MVW_SUPPORT_EMAIL` | One monitored mailbox for enquiries, complaints and returns. No URL or email headers. |
+| `VITE_MVW_SUPPORT_EMAIL` | Primary monitored mailbox for enquiries and complaints, also used for any roles left blank. No URL or email headers. |
 | `VITE_MVW_PRIVACY_EMAIL` | Optional separate privacy mailbox. Leave empty to use the support mailbox. |
+| `VITE_MVW_ORDERS_EMAIL` | Optional order questions mailbox on Help in the trading build only. |
+| `VITE_MVW_RETURNS_EMAIL` | Optional mailbox for returns and cancellation notices in the trading build only. A complete seller profile is required. The postal address on notices remains the business address. |
+| `VITE_MVW_EMAIL_PROVIDERS` | Optional comma-separated public names of the confirmed email forwarder and mailbox provider. Use plain names only, up to six names of 80 characters each and 240 characters overall. |
 | `VITE_MVW_SELLER_TYPE` | `sole-trader` or `limited-company`. Other structures need a separate review before configuration. |
 | `VITE_MVW_SELLER_NAME` | Full legal name of the person or company trading as Modern Vintage Watches. |
 | `VITE_MVW_BUSINESS_ADDRESS` | Single-line public operating address with UK postcode. |
@@ -39,9 +42,11 @@ Use Node 24 to run `node scripts/check-business-profile.mjs` with the same publi
 
 All settings are optional during preview. With no valid support mailbox, testers are directed to the person who shared the preview. A valid support mailbox can stand alone while the remaining details are gathered. Once the profile is complete, the footer and Help page show seller details and the Returns page shows the confirmed returns location. Rebuild after changes. Check Help, Privacy and Returns from a mobile browser and verify each email recipient. These links open an email application and send nothing automatically. A complete profile keeps the preview closed for real orders.
 
+Email settings only change visible contacts and privacy wording. Set up the addresses separately, test delivery from an independent account and verify the reply sender before enabling an address. Never put the forwarding destination in the provider list. When support uses a custom domain, specify the actual mail providers, including any forwarding service. The enquiry notice retains its Google disclosure for direct Gmail support when the provider list is empty. Check the full privacy notice against the actual processing arrangements.
+
 ## Cancellation form rehearsal
 
-Use **Download sample (.txt)** or **Print sample** on Returns. The preview always marks both copies for testing. An incomplete profile produces a sample with no recipient. A complete profile supplies the legal seller, business address for notices and support email. The parcel return address may be different. Check that the business address accepts notices and the mailbox is monitored. There are no personal data fields on the website, no submission endpoint and no automatic email.
+Use **Download sample (.txt)** or **Print sample** on Returns. The preview always marks both copies for testing. An incomplete profile produces a sample with no recipient. A complete profile supplies the legal seller, business address for notices and the returns email or its support fallback. The parcel return address may be different. Check that the business address accepts notices and the mailbox is monitored. There are no personal data fields on the website, no submission endpoint and no automatic email.
 
 The watch-only wording follows the fields in [Schedule 3, Part B on page 26](https://www.legislation.gov.uk/uksi/2013/3134/pdfs/uksi_20133134_en.pdf#page=26). A buyer can also make a clear cancellation statement in their own words under [Regulation 32](https://www.legislation.gov.uk/uksi/2013/3134/regulation/32). Review the [GOV.UK distance selling guidance](https://www.gov.uk/online-and-distance-selling-for-businesses/distance-selling) before opening orders.
 

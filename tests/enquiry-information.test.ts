@@ -16,14 +16,35 @@ const identity={
 };
 test('an enquiry release needs no returns address and cannot bundle unrelated settings',()=>{
   const filtered=enquiryBuildFields({...identity,VITE_MVW_RETURNS_ADDRESS:'Separate Personal Address, ZZ2 2ZZ',
+    VITE_MVW_ORDERS_EMAIL:'orders@fixture-shop.uk',VITE_MVW_RETURNS_EMAIL:'returns@fixture-shop.uk',
     VITE_MVW_REGISTERED_OFFICE:'Unrelated Office, ZZ1 1ZZ',VITE_OTHER_PRIVATE_DATA:'sensitive'},true);
-  assert.doesNotMatch(JSON.stringify(filtered),/RETURNS_ADDRESS|Separate Personal|Unrelated Office|sensitive/);
+  assert.doesNotMatch(JSON.stringify(filtered),/RETURNS_ADDRESS|ORDERS_EMAIL|RETURNS_EMAIL|orders@|returns@|Separate Personal|Unrelated Office|sensitive/);
   const profile=checkBusinessProfile(filtered,'enquiries');
   assert.deepEqual(profile.issues,[]);
+  assert.equal(profile.ordersEmail,null);
+  assert.equal(profile.returnsEmail,null);
   assert.equal(profile.seller?.returns,null);
   assert.equal(profile.seller?.address,identity.VITE_MVW_BUSINESS_ADDRESS);
   assert.equal(checkBusinessProfile(filtered).seller,null);
   assert.match(guide('help',true,profile),/Fixture &amp; Watches/);
+});
+
+test('custom mail processing names are explicit, plain text and separate from forwarding destinations',()=>{
+  const input={...identity,VITE_MVW_EMAIL_PROVIDERS:'Sample & Co, Google'};
+  const fields=enquiryBuildFields(input,true);
+  const profile=checkBusinessProfile(fields,'enquiries');
+  assert.deepEqual(profile.emailProviders,['Sample & Co','Google']);
+  const privacy=guide('privacy',true,profile);
+  assert.match(privacy,/Sample &amp; Co and Google to handle email/);
+  assert.match(privacy,/policies.google.com\/privacy\/frameworks/);
+  assert.doesNotMatch(privacy,/mailbox is hosted by|@gmail.com/);
+  const other=checkBusinessProfile({...input,VITE_MVW_EMAIL_PROVIDERS:'Sample Mail'},'enquiries');
+  assert.doesNotMatch(guide('privacy',true,other),/policies.google.com/);
+  for(const value of ['<b>Mail</b>','https://foo.uk','www.foo.uk','abc@foo.uk','Inbox\nMail','Name,,Mail','TBC',' ','a'.repeat(81)]){
+    const invalid={VITE_MVW_SUPPORT_EMAIL:support,VITE_MVW_EMAIL_PROVIDERS:value};
+    assert.throws(()=>enquiryBuildFields(invalid),/VITE_MVW_EMAIL_PROVIDERS/);
+    assert.throws(()=>enquiryBuildFields({...identity,...invalid},true),/VITE_MVW_EMAIL_PROVIDERS/);
+  }
 });
 
 test('a missing identity is allowed for private review only, invalid fields always block the build',()=>{

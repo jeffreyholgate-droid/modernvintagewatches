@@ -30,17 +30,26 @@ function Mailbox({email}:{email:string}) {
   return <a className={link+' break-all'} href={'mailto:'+email}>{email}</a>;
 }
 
+function EmailProviders({profile}:{profile:BusinessProfile}) {
+  const names=profile.emailProviders;
+  if(!names?.length) return null;
+  return <p className={body+' break-words'}>We use {new Intl.ListFormat('en-GB').format(names)} to handle email.</p>;
+}
+
 type GuideContent = {topic:string; profile:BusinessProfile; available:boolean};
 
 function EnquiryInformation({topic,profile,available}:GuideContent) {
   const {support,seller}=profile;
   const privacy=profile.privacy ?? support;
+  const gmailFallback=!profile.emailProviders?.length && support?.toLowerCase().endsWith('@gmail.com');
+  const usesGoogle=gmailFallback || profile.emailProviders?.some(name=>/^(google( workspace)?|gmail)$/i.test(name));
   if(topic==='privacy') return <>
     <section className="space-y-3">
       <h2 className={heading}>Your email enquiry</h2>
       {seller && <address className={body+' not-italic break-words'}><SellerDetails seller={seller}/></address>}
       <p className={body}>An enquiry link opens a draft in your email app. The subject identifies the watch and, where we have a single model reference, includes that reference. You can edit the draft before sending it.</p>
-      <p className={body}>Modern Vintage Watches uses your email address, any name you provide and the contents of your message to answer your enquiry.{support?.endsWith('@gmail.com') && <> Our mailbox is hosted by <a className={link} href="https://policies.google.com/privacy">Google</a>.</>} Please leave out payment details, identity documents and your home address.</p>
+      <p className={body}>Modern Vintage Watches uses your email address, any name you provide and the contents of your message to answer your enquiry.{gmailFallback && <> Our mailbox is hosted by <a className={link} href="https://policies.google.com/privacy">Google</a>.</>} Please leave out payment details, identity documents and your home address.</p>
+      <EmailProviders profile={profile}/>
     </section>
     <section className="space-y-3">
       <h2 className={heading}>Why we use your details</h2>
@@ -53,7 +62,7 @@ function EnquiryInformation({topic,profile,available}:GuideContent) {
     </section>
     <section className="space-y-3">
       <h2 className={heading}>Where your information goes</h2>
-      <p className={body}>We rely on our legitimate interest in keeping the site secure and available. Our providers may process information outside the UK. Read about the safeguards used by <a className={link} href="https://vercel.com/legal/privacy-notice">Vercel</a>{support?.endsWith('@gmail.com') && <> and <a className={link} href="https://policies.google.com/privacy/frameworks?hl=en-GB">Google</a></>} or contact us for details.</p>
+      <p className={body}>We rely on our legitimate interest in keeping the site secure and available. Our providers may process information outside the UK. Read about the safeguards used by <a className={link} href="https://vercel.com/legal/privacy-notice">Vercel</a>{usesGoogle && <> and <a className={link} href="https://policies.google.com/privacy/frameworks?hl=en-GB">Google</a></>} or contact us for details.</p>
     </section>
     <section className="space-y-3">
       <h2 className={heading}>Your choices and rights</h2>
@@ -97,13 +106,15 @@ function EnquiryInformation({topic,profile,available}:GuideContent) {
 }
 
 function Support({profile}:{profile:BusinessProfile}) {
-  const {support,privacy,seller}=profile;
+  const {support,privacy,seller,ordersEmail,returnsEmail}=profile;
   return <>
     <h2 className={heading}>Contact Modern Vintage Watches</h2>
     <p className={body}>{support
       ? <>For enquiries{privacy===support?', privacy requests':''} or complaints, email <Mailbox email={support}/>.</>
       : 'For help with this private preview, contact the person who shared the preview link with you.'}
       {' '}For watch enquiries, include the model and reference if you know them. Keep card details, addresses and payment links private.</p>
+    {support && ordersEmail && ordersEmail!==support && <p className={body}>For order questions, email <Mailbox email={ordersEmail}/>.</p>}
+    {seller && returnsEmail && returnsEmail!==support && <p className={body}>For returns and cancellations, email <Mailbox email={returnsEmail}/>.</p>}
     {privacy && privacy!==support && <p className={body}>For privacy requests, email <Mailbox email={privacy}/>.</p>}
     {seller && <address className={body+' not-italic break-words'}><SellerDetails seller={seller}/></address>}
   </>;
@@ -146,8 +157,8 @@ function ReturnsGuide({profile}:{profile:BusinessProfile}) {
     <section className="space-y-3">
       <h2 className={heading}>Tracked returns at our expense</h2>
       <p className={body}>When orders open, MVW will pay for tracked return postage, including when you change your mind. Contact us for the return instructions and the correct address before posting.</p>
-      <p className={body}>For questions about this policy, {profile.seller && profile.support
-        ? <>email <Mailbox email={profile.support}/></>
+      <p className={body}>For questions about this policy, {profile.seller && profile.returnsEmail
+        ? <>email <Mailbox email={profile.returnsEmail}/></>
         : <Link className={link} to="/ordering?topic=help">contact MVW</Link>}. Please do not send a watch during the preview.</p>
       {profile.seller && <address className={body+' not-italic break-words'}>Returns address · {profile.seller.returns}</address>}
     </section>
@@ -183,6 +194,7 @@ function PrivacyGuide({profile}:{profile:BusinessProfile}) {
     <section className="space-y-3">
       <h2 className={heading}>Browsing the preview</h2>
       <p className={body}>Vercel hosts the website. Loading photographs and page resources can also connect your browser to services such as Supabase and eBay. These requests can share your IP address and browser details with the provider.</p>
+      <EmailProviders profile={profile}/>
       <p className={body}>For help accessing, correcting or removing information, {profile.privacy
         ? <>email <Mailbox email={profile.privacy}/></>
         : <Link to="/ordering?topic=help" className={link}>contact us</Link>}. You can also <a className={link} href="https://ico.org.uk/make-a-complaint/">raise a concern with the Information Commissioner’s Office</a>.</p>
