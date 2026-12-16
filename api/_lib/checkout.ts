@@ -1,4 +1,5 @@
 import type { AppStateItem, Settings } from './db.js';
+import { meetsSellerPolicy, type SellerEvidence, type SellerPolicy } from '../../server/inventory-refresh.js';
 import { pricingForItem } from './pricing.js';
 
 export const CHECKOUT_MARKER = 'mvw-checkout-v1';
@@ -68,13 +69,13 @@ export function checkoutConfiguration(env: Record<string, string | undefined>) {
   return { origin: site.origin, stripeKey: env.STRIPE_SECRET_KEY };
 }
 
-export type SourceOffer = Pick<AppStateItem, 'priceGbp' | 'shippingGbp'> &
+export type SourceOffer = SellerEvidence & Pick<AppStateItem, 'priceGbp' | 'shippingGbp'> &
   Partial<Pick<AppStateItem, 'imageUrls' | 'sellerName' | 'titleRaw'>>;
 export type CheckoutDependencies = {
   getItem: (id: string) => Promise<AppStateItem | null>;
   canTestDraft?: (id: string) => boolean;
   getSourceOffer: (ebayItemId: string) => Promise<SourceOffer | null>;
-  getSettings: () => Promise<Pick<Settings, 'marginPercent' | 'pricingPolicy'>>;
+  getSettings: () => Promise<Pick<Settings, 'marginPercent' | 'pricingPolicy'> & SellerPolicy>;
 };
 
 export async function authoritativeLines(lines: CheckoutLine[], deps: CheckoutDependencies) {
@@ -103,7 +104,7 @@ export async function authoritativeLines(lines: CheckoutLine[], deps: CheckoutDe
     // Existing checkout keys bypass new quoting and retain their original snapshots.
     if (expectedAmountPence !== pricing.retailPricePence) throw new CheckoutError('PRICE_CHANGED', 409);
     const offer = await deps.getSourceOffer(item.ebayItemId);
-    if (!offer) throw new CheckoutError('ITEM_UNAVAILABLE', 409);
+    if (!offer || !meetsSellerPolicy(offer, settings)) throw new CheckoutError('ITEM_UNAVAILABLE', 409);
     if (item.photoSelection && (JSON.stringify(offer.imageUrls) !== JSON.stringify(item.imageUrls) ||
         offer.sellerName !== item.sellerName || offer.titleRaw !== item.titleRaw)) {
       throw new CheckoutError('ITEM_CHANGED', 409);

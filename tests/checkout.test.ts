@@ -25,12 +25,14 @@ const item = {
   publishStatus: 'PUBLISHED', status: 'ACTIVE', priceGbp: 2500.25, shippingGbp: 10,
   category: Category.WATCH,
 } as AppStateItem;
-const pricingSettings = { marginPercent: { WATCH: 20, HANDBAG: 20, JEWELLERY: 20 }, pricingPolicy: DEFAULT_PRICING_POLICY };
+const seller = { sellerFeedbackPercent: 99.5, sellerFeedbackScore: 350 };
+const pricingSettings = { marginPercent: { WATCH: 20, HANDBAG: 20, JEWELLERY: 20 }, pricingPolicy: DEFAULT_PRICING_POLICY,
+  sellerMinFeedback: 99.5, sellerMinScore: 350 };
 const expectedPricing = pricingForItem(item, pricingSettings);
 const quotedLine = { id: 'watch-1', qty: 1 as const, expectedAmountPence: expectedPricing.retailPricePence };
 const deps = (overrides: Partial<AppStateItem> = {}) => ({
   getItem: async () => ({ ...item, ...overrides }),
-  getSourceOffer: async () => ({ priceGbp: 2500.25, shippingGbp: 10 }),
+  getSourceOffer: async () => ({ ...seller, priceGbp: 2500.25, shippingGbp: 10 }),
   getSettings: async () => pricingSettings,
 });
 function storage(): CheckoutAttemptStorage {
@@ -148,7 +150,7 @@ test('checkout refuses disappeared sources, changed price/shipping, and provider
   for (const offer of [null, { priceGbp: 2600, shippingGbp: 10 }, { priceGbp: 2500.25, shippingGbp: 20 },
     { priceGbp: 2500.251, shippingGbp: 10 }, { priceGbp: 2500.25, shippingGbp: 10.001 }]) {
     await assert.rejects(authoritativeLines([quotedLine], {
-      ...deps(), getSourceOffer: async () => offer,
+      ...deps(), getSourceOffer: async () => offer && { ...seller, ...offer },
     }), CheckoutError);
   }
   await assert.rejects(authoritativeLines([quotedLine], {
@@ -156,11 +158,22 @@ test('checkout refuses disappeared sources, changed price/shipping, and provider
   }));
 });
 
+test('fresh seller evidence must satisfy the configured limits before taking payment', async () => {
+  const approved = deps(seller);
+  assert.equal((await authoritativeLines([quotedLine], approved)).length, 1);
+  for (const change of [{ sellerFeedbackPercent: 99.49 }, { sellerFeedbackScore: 349 },
+    { sellerFeedbackPercent: NaN }, { sellerFeedbackScore: Infinity }]) {
+    await assert.rejects(authoritativeLines([quotedLine], {
+      ...approved, getSourceOffer: async () => ({ ...await approved.getSourceOffer(), ...change }),
+    }), { code: 'ITEM_UNAVAILABLE', status: 409 });
+  }
+});
+
 test('new checkout needs agreement with current retail price before checking source or reserving', async () => {
   let sourceCalls = 0;
   for (const expectedAmountPence of [undefined, expectedPricing.retailPricePence - 500, 50]) {
     await assert.rejects(authoritativeLines([{ id: item.id, qty: 1, expectedAmountPence }], {
-      ...deps(), getSourceOffer: async () => { sourceCalls++; return { priceGbp: item.priceGbp, shippingGbp: item.shippingGbp }; },
+      ...deps(), getSourceOffer: async () => { sourceCalls++; return { ...seller, priceGbp: item.priceGbp, shippingGbp: item.shippingGbp }; },
     }), (error) => error instanceof CheckoutError && error.code === 'PRICE_CHANGED' && error.status === 409);
   }
   assert.equal(sourceCalls, 0);

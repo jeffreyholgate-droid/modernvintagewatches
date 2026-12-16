@@ -4,13 +4,13 @@ import { sandboxOrdersAllowed } from './_lib/checkout.js';
 import { getOrderById, listRecentOrders, OrderError } from './_lib/orders.js';
 import { getOperations, inspectSandboxRefund, paymentReview, verifyFulfilmentPayment, recordOperation, refundReasons } from './_lib/order-operations.js';
 import { EbayClient } from '../server/ebay.js';
-import { getItemById } from './_lib/db.js';
+import { getItemById, getSettings } from './_lib/db.js';
 import { Category } from '../types.js';
 import { reviewOffer, sourcingCheck } from './_lib/sourcing-review.js';
 
-function sourceEvidence() {
+async function sourceEvidence() {
   const ebay = new EbayClient();
-  return { snapshot: getItemById, live: (id: string) => ebay.getSourceItem(id, Category.WATCH) };
+  return { policy: await getSettings(), snapshot: getItemById, live: (id: string) => ebay.getSourceItem(id, Category.WATCH) };
 }
 
 const operatorActions = ['purchase_in_progress', 'awaiting_source', 'sourced', 'inspected',
@@ -72,7 +72,7 @@ async function manageOrder(req: any, res: any) {
     }
     const line = order.lines.find(value => value.itemId === itemId);
     if (!line) return json(res, 404, { error: 'ORDER_LINE_NOT_FOUND' });
-    const source = await reviewOffer(line, sourceEvidence());
+    const source = await reviewOffer(line, await sourceEvidence());
     return json(res, 200, { source });
   }
 
@@ -103,7 +103,7 @@ async function manageOrder(req: any, res: any) {
     if (action === 'purchase_in_progress') {
       // Even an earlier green check cannot authorise a changed watch. This records
       // a sourcing hold only. There is no call to a supplier payment endpoint.
-      const issue = await sourcingCheck(order.lines, sourceEvidence());
+      const issue = await sourcingCheck(order.lines, await sourceEvidence());
       if (issue) return json(res, 409, { error: issue });
     }
   }

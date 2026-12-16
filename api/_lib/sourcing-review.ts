@@ -1,11 +1,13 @@
 import type { EbayItem } from '../../types.js';
+import { meetsSellerPolicy, type SellerEvidence, type SellerPolicy } from '../../server/inventory-refresh.js';
 import type { OrderLine } from './orders.js';
 import { checkSource, type SourceCheck } from './order-operations.js';
 
 type Listing = Pick<EbayItem,'sellerName'|'titleRaw'|'ebayItemId'|'imageUrls'|'priceGbp'|'shippingGbp'|'category'>;
 type Evidence = {
+  policy: SellerPolicy;
   snapshot: (id: string) => Promise<(Listing & {id:string; url:string}) | null>;
-  live: (ebayItemId:string) => Promise<Listing|null>;
+  live: (ebayItemId:string) => Promise<(Listing & SellerEvidence)|null>;
 };
 
 function exactPence(value: number, expected: number) {
@@ -30,7 +32,9 @@ export async function reviewOffer(line: OrderLine, evidence: Evidence): Promise<
     const {sourceItemPence, sourceShippingPence} = line.pricing;
     const unchanged = [saved,offer].every(row =>
       exactPence(row.priceGbp,sourceItemPence) && exactPence(row.shippingGbp,sourceShippingPence));
-    return {...result, match: unchanged ? 'matched' : 'cost_changed'};
+    if (!unchanged) return {...result, match:'cost_changed'};
+    // Paid watches are excluded from inventory refresh, so check the seller again now.
+    return {...result, match: meetsSellerPolicy(offer, evidence.policy) ? 'matched' : 'unverified'};
   } catch { return {status:'unknown', checkedAt:new Date().toISOString()}; }
 }
 

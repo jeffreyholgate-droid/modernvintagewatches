@@ -17,6 +17,15 @@ export interface RefreshPolicy {
   blockKeywords: string;
 }
 
+export type SellerPolicy = Pick<RefreshPolicy, 'sellerMinFeedback' | 'sellerMinScore'>;
+export type SellerEvidence = Pick<EbayItem, 'sellerFeedbackPercent' | 'sellerFeedbackScore'>;
+
+export function meetsSellerPolicy(seller: SellerEvidence, policy: SellerPolicy): boolean {
+  return Number.isFinite(seller.sellerFeedbackPercent) && seller.sellerFeedbackPercent <= 100 &&
+    seller.sellerFeedbackPercent >= policy.sellerMinFeedback &&
+    Number.isSafeInteger(seller.sellerFeedbackScore) && seller.sellerFeedbackScore >= policy.sellerMinScore;
+}
+
 export interface InventoryRefreshPlan {
   observedAt: string;
   // Apply these through the source-only guarded upsert, never a whole-row update.
@@ -41,7 +50,7 @@ export function meetsRefreshPolicy(item: EbayItem, policy: RefreshPolicy): boole
   const hasTerm = (term: string) => new RegExp('\\b' + term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(title);
   return item.locationCountry === 'GB' && item.category === Category.WATCH &&
     Number.isFinite(item.priceGbp) && item.priceGbp >= policy.priceMin[item.category] && item.priceGbp <= policy.priceMax[item.category] &&
-    item.sellerFeedbackPercent >= policy.sellerMinFeedback && item.sellerFeedbackScore >= policy.sellerMinScore &&
+    meetsSellerPolicy(item, policy) &&
     !configuredTerms.some(hasTerm) && !blockedSourceTerms.some(hasTerm);
 }
 
