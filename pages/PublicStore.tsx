@@ -6,6 +6,7 @@ import { fetchPublicItems } from '../lib/api';
 import { Category, PublishState } from '../types';
 import { canTestCheckout, formatPence, publicPrice } from '../lib/cart-pricing';
 import { enquiryOnly } from '../lib/release-mode';
+import { useNewCollection } from '../lib/new-collection.js';
 import { storefrontPhotos } from '../lib/watch-photos';
 import { watchMatcher } from '../lib/watch-presentation.js';
 import { WatchPhoto } from './WatchPhoto';
@@ -20,6 +21,13 @@ const PublicStore: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const newCollection=useNewCollection();
+  function retryCollection(){
+    // Both enquiry tabs share one request. Recover the navigation and the
+    // new-watch grid too, without retrying an unrelated trading API call.
+    if(enquiryOnly && newCollection.state==='error')newCollection.retry();
+    setRetry(value=>value+1);
+  }
 
   useEffect(() => {
     let alive = true;
@@ -27,7 +35,8 @@ const PublicStore: React.FC = () => {
     setLoadError(false);
     fetchPublicItems()
       .then(value => { if (alive) setItems(value.filter(item => item.category === Category.WATCH &&
-        (item.publishStatus === PublishState.PUBLISHED || item.creamCover || item.espressoCover))); })
+        (enquiryOnly ? storefrontPhotos(item).length>0 :
+          item.publishStatus === PublishState.PUBLISHED || item.creamCover || item.espressoCover))); })
       .catch(() => { if (alive) setLoadError(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -94,7 +103,7 @@ const PublicStore: React.FC = () => {
         ) : loadError ? (
           <div className="py-24" role="alert">
             <p className="text-muted">We couldn’t load the collection. Please try again.</p>
-            <button onClick={() => setRetry(value => value + 1)} className="mt-6 text-sm underline">Try again</button>
+            <button onClick={retryCollection} className="mt-6 text-sm underline">Try again</button>
           </div>
         ) : filtered.length === 0 ? (
           <EmptyCollection hasWatches={!!items.length} clear={()=>filters.change('q','')}/>
@@ -107,7 +116,7 @@ const PublicStore: React.FC = () => {
                 <WatchPhoto photo={storefrontPhotos(item)[0]} alt={item.titleBoutique || item.titleRaw} eager={index<3} />
                 <div className="mt-4">
                   <p className="text-[10px] uppercase tracking-[0.25em] text-muted">
-                    {(item.titleBoutique || item.titleRaw || '').split(' ')[0] || 'Watch'}
+                    {(item.titleBoutique || item.titleRaw || '').match(/^(Bell & Ross|\S+)/)?.[0] || 'Watch'}
                   </p>
                   <p className="mt-2 text-sm md:text-lg font-serif leading-snug">
                     {item.titleBoutique || item.titleRaw}

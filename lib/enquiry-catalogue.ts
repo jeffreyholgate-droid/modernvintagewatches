@@ -6,8 +6,7 @@ export type Example = {
   titleBoutique: string;
   description: string;
   original: string;
-  portrait: string;
-};
+} & ({portrait: string; alternate?: never} | {alternate: string; portrait?: never});
 
 // Read only the release's same-origin files, never the private inventory.
 export async function enquiryCatalogue(signal?: AbortSignal) {
@@ -17,11 +16,17 @@ export async function enquiryCatalogue(signal?: AbortSignal) {
   if (!response.ok) throw new Error('Collection unavailable');
   const { examples, models } = await response.json() as { examples: Example[]; models: ModelCard[] };
   if (!Array.isArray(examples) || !Array.isArray(models)) throw new Error('Invalid collection');
-  const items = examples.map(({id, titleBoutique, description, original, portrait}) => ({
-    id, titleBoutique, description, imageUrls:[original],
-    creamCover:{sourceUrl:original, imageUrl:portrait},
-    category:'WATCH',
-  }));
+  const items = examples.map(({id, titleBoutique, description, original, portrait, alternate}) => {
+    const second = portrait ?? alternate;
+    if (!original || !second || original===second || (portrait!==undefined && alternate!==undefined)) {
+      throw new Error('Invalid photography');
+    }
+    return {
+      id, titleBoutique, description, category:'WATCH',
+      imageUrls:alternate ? [original,alternate] : [original],
+      ...(portrait && {creamCover:{sourceUrl:original, imageUrl:portrait}}),
+    };
+  });
   return { items, models };
 }
 

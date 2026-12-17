@@ -4,7 +4,8 @@ import { retailHandler } from '../_lib/retail.js';
 import { getItemById, getSettings, listItems, upsertItems, withdrawSourceItems, log } from '../_lib/db.js';
 import { Category, PublishState } from '../../types.js';
 import { EbayClient } from '../../server/ebay.js';
-import { meetsRefreshPolicy, planInventoryRefresh } from '../../server/inventory-refresh.js';
+import { planInventoryRefresh } from '../../server/inventory-refresh.js';
+import { discoveryIds, discoveryQueries, hasReviewPhotos } from '../../server/watch-discovery.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST' && req.method !== 'GET') {
@@ -56,16 +57,22 @@ export default async function handler(req: any, res: any) {
     const policy = { ...settings, priceMin: { ...settings.priceMin, WATCH: priceMin }, priceMax: { ...settings.priceMax, WATCH: priceMax } };
     const ebay = new EbayClient();
     await log('INFO', 'INGEST: refreshing stored source offers and searching current watches');
-    const [existing, raw] = await Promise.all([
+    const [existing, pages] = await Promise.all([
       listItems({ publishedOnly: false }),
-      ebay.searchItems(Category.WATCH, priceMin, priceMax),
+      Promise.all(discoveryQueries().map(q=>ebay.searchItems(Category.WATCH, priceMin, priceMax, q))),
     ]);
-    const candidates = raw.filter(item => meetsRefreshPolicy(item, policy));
+    const known=new Set(existing.map(item=>item.ebayItemId));
+    const candidates = discoveryIds(pages,known,policy);
     const plan = await planInventoryRefresh({
       existing,
-      candidateIds: candidates.map(item => item.ebayItemId),
+      candidateIds: candidates,
       policy,
-      getSourceItem: (id, category) => ebay.getSourceItem(id, category),
+      getSourceItem: async (id, category) => {
+        const discovery=!known.has(id);
+        const item=await ebay.getSourceItem(id,category,discovery);
+        if (discovery && item && !hasReviewPhotos(item)) throw new Error('EBAY_ITEM_INELIGIBLE');
+        return item;
+      },
     });
     // Withdraw first: a policy-change withdrawal is guarded by the timestamp
     // from before this scan's source update. Orders/newer scans still win.

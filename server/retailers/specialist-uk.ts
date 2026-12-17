@@ -1,4 +1,5 @@
 import { directory } from './directory.js';
+import { DEFAULT_PRICING_POLICY } from '../../api/_lib/pricing.js';
 import { cleanOffer, pence, qualifyingDiscount } from './policy.js';
 import type { RetailRead } from './retail-read.js';
 import type { RetailOffer, RetailScan } from './types.js';
@@ -43,9 +44,7 @@ function pair(id: Source, html: string): Pair | undefined {
   if (price && rrp) return { pricePence:pence(price[1]), rrpPence:pence(rrp[1]) };
 }
 
-function saleCards(id: Source, page: string, origin: string) {
-  const cards = new Map<string,Card>();
-  const ambiguous = new Set<string>();
+function saleCards(id: Source, page: string, origin: string, cards=new Map<string,Card>(), ambiguous=new Set<string>()) {
   let checked = 0;
   function add(path: string, prices?: Pair, sku?: string) {
     checked++;
@@ -79,7 +78,12 @@ function saleCards(id: Source, page: string, origin: string) {
       const section = tile.split('</article>')[0];
       const url = /data-product-url="(https:\/\/www\.watcho\.co\.uk\/[a-z0-9_./-]+)"/i.exec(section)?.[1];
       if (!url || !url.startsWith(origin+'/') || url.includes('..') ||
-          !/^\/watches?\//i.test(url.slice(origin.length)) || !/watch/i.test(text(section)) || exclude.test(text(section))) continue;
+          !/^\/watches?\//i.test(url.slice(origin.length))) continue;
+      if (!/watch/i.test(text(section)) || exclude.test(text(section))) {
+        ambiguous.add(url);
+        cards.delete(url);
+        continue;
+      }
       add(url.slice(origin.length),pair(id,section));
     }
   }
@@ -180,10 +184,32 @@ export function recheckWatcho(previous: RetailOffer, html: string): RetailOffer 
 function scan(id:Source) {
   return async (read: RetailRead): Promise<RetailScan> => {
     const source=directory.find(x=>x.id===id)!;
-    const {cards,checked}=saleCards(id,await read(source.url),new URL(source.url).origin);
+    const origin=new URL(source.url).origin;
+    const seen=new Map<string,Card>(), ambiguous=new Set<string>();
+    let html=await read(source.url);
+    let {cards,checked}=saleCards(id,html,origin,seen,ambiguous);
+    let pages=1;
+    if (id==='watcho') {
+      // Only follow the shop's exact next-page link. Reserve at least twelve
+      // requests for detail checks under the shared 25-request ceiling.
+      while (pages<13) {
+        const next=source.url+'?page='+(pages+1);
+        if (!strip(html).includes('<link rel="next" href="'+next+'"')) break;
+        html=await read(next);
+        pages++;
+        const batch=saleCards(id,html,origin,seen,ambiguous);
+        checked+=batch.checked;
+        cards=batch.cards;
+        if(!batch.checked)break;
+      }
+      // Prioritise discounts that survive delivery. The current settings
+      // still determine the final price and margin after verification.
+      const ratio=(card:Card)=>(card.pricePence+DEFAULT_PRICING_POLICY.deliveryAllowancePence)/card.rrpPence;
+      if (pages>1) cards.sort((a,b)=>ratio(a)-ratio(b));
+    }
     const offers: RetailOffer[]=[];
     let visited=0;
-    for (const card of cards.slice(0,18)) {
+    for (const card of cards.slice(0,Math.min(18,25-pages))) {
       try {
         const row=detail(id,source.name,card,await read(card.url));
         visited++;
@@ -194,7 +220,8 @@ function scan(id:Source) {
       }
     }
     return {offers, checked, complete:false, issue: !checked ? 'Could not confirm the UK sale page and RRP labels.' :
-      'First page only. '+visited+' of '+cards.length+' candidates checked individually, largest discounts first.'};
+      (pages===1?'First page only. ':pages+' sale pages. ')+visited+' of '+cards.length+
+      (pages===1?' candidates checked individually, largest discounts first.':' candidates checked individually, allowing for delivery when prioritising discounts.')};
   };
 }
 

@@ -73,6 +73,23 @@ const watcho='<div class="productView relative" data-product-brand="Example"><me
   '<meta itemprop="availability" content="https://schema.org/InStock"><meta itemprop="itemCondition" content="https://schema.org/NewCondition">'+
   '<span class="add-to-cart-in-stock">✓ In stock</span></div>';
 
+test('WATCHO reads linked pages, ranks with delivery and rejects a contradictory repeat across pages',async()=>{
+  const sale='https://www.watcho.co.uk/sale/watches/';
+  const next=sale+'?page=2';
+  const cheap=tile.replace(url,url+'cheap/').replace('£60','£20').replace('£100','£40');
+  const repeated=tile.replace(url,url+'repeated/');
+  const links:string[]=[];
+  const result=await specialistUK.watcho(async link=>{
+    links.push(link);
+    if(link===sale)return '<link rel="next" href="'+next+'">'+cheap+repeated;
+    if(link===next)return '<link rel="next" href="https://example.com/?page=3">'+tile+repeated.replace('£60','£59');
+    return link===url?watcho:'';
+  });
+  assert.deepEqual(links,[sale,next,url,url+'cheap/']);
+  assert.equal(result.offers[0]?.reference,'AB123');
+  assert.equal(result.complete,false);
+});
+
 test('WATCHO discovery rejects mixed variant, reference, market, stock and price evidence',async()=>{
   const scan=(detail:string)=>specialistUK.watcho(async link=>link===url?detail:tile);
   assert.equal((await scan(watcho)).offers[0]?.reference,'AB123');

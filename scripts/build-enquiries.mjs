@@ -12,6 +12,15 @@ import {checkEnquiryAssets} from './check-enquiry-assets.mjs';
 import sharp from 'sharp';
 
 const project = fileURLToPath(new URL('..',import.meta.url));
+// Reviewed originals held only in the offline release. Do not ask the
+// database-backed shop to sign files that are absent from its storage bucket.
+const releaseCovers = [...stockCovers,
+  ["Raymond Weil","2490-ST-50051","v1/a6a413218ee8a7abf55ad944e31d7388fcbf0cfa608b0fc03e4eabc0623d343f.jpeg"],
+  ["Seiko","SNKK13K1","v1/7ccd52910dbb1c7bb54e0c397680109bb64b2b31c1563a4419db291c7473b7df.jpeg"],
+  ["Raymond Weil","5132-STP-65181","v1/5a0f747157cb1698becaf9768b0d7eb1d8ed4b51325833fc5c0224014de2add5.jpeg"],
+  ["Garmin","010-02648-31","v1/f4dc87a88c0563e6b2962cb44303afae726f7f8fb24078a2e6d19416923cbb57.jpeg"],
+  ["Timex","TW2V83100","v1/eb2d8a9202800875ae52c57abe5f68dcac6072c25a01f2bcba3a736ab6c1c0cd.jpeg"],
+];
 const source = process.argv[2];
 const approved = process.argv[3];
 const sha = b=>createHash('sha256').update(b).digest('hex');
@@ -63,18 +72,22 @@ async function image(url,portrait=false){
   return url;
 }
 for(const item of examples){
-  fields(item,'id titleBoutique description original portrait');
-  assert(/^[a-z0-9-]+$/.test(item.id) && !identifiers.has(item.id) && item.portrait!==item.original);
+  // A reviewed second view is an independent original, never a simulated studio cover.
+  const studio=Object.hasOwn(item,'portrait');
+  fields(item,'id titleBoutique description original '+(studio?'portrait':'alternate'));
+  const other=studio?item.portrait:item.alternate;
+  assert(/^[a-z0-9-]+$/.test(item.id) && !identifiers.has(item.id) && other!==item.original);
   identifiers.add(item.id);
   await image(item.original);
-  item.portrait=await image(item.portrait,true);
+  if(studio) item.portrait=await image(item.portrait,true);
+  else await image(item.alternate);
 }
 for(const item of models){
   fields(item,'brand model reference note stockImage');
   const key=JSON.stringify([item.brand,item.reference]);
   assert(!identifiers.has(key));
   identifiers.add(key);
-  const allowed=stockCovers.find(([brand,ref])=>brand===item.brand && ref===item.reference);
+  const allowed=releaseCovers.find(([brand,ref])=>brand===item.brand && ref===item.reference);
   assert(allowed && item.stockImage==='/collection/'+allowed[2].slice(3),'Photo does not match this reference');
   await image(item.stockImage);
 }

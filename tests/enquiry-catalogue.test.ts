@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { enquiryCatalogue,createCatalogueReader } from '../lib/enquiry-catalogue.js';
+import { storefrontPhotos,watchPhotoUrls } from '../lib/watch-photos.js';
 
 test('a tab shares the reviewed collection across navigation, then refreshes on expiry',async()=>{
   let calls=0,now=5;
@@ -88,6 +89,24 @@ test('protected collection uses its own session and provides no order or supplie
   const {items} = await enquiryCatalogue(controller.signal);
   assert.deepEqual(items,[{id:'example',titleBoutique:'Reference',description:'Condition',category:'WATCH',
     imageUrls:[original],creamCover:{sourceUrl:original,imageUrl:portrait}}]);
+});
+
+test('two original views stay in order without a studio label or supplier details', async t => {
+  const original='/collection/'+'a'.repeat(64)+'.jpeg',alternate='/collection/'+'b'.repeat(64)+'.jpeg';
+  const example={id:'watch',titleBoutique:'Name',description:'Condition',original};
+  let photos:Record<string,string>={alternate};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({
+    examples:[{...example,...photos,sellerName:'private',priceGbp:4200}],models:[],
+  }));
+  assert.deepEqual((await enquiryCatalogue()).items,[{id:'watch',titleBoutique:'Name',description:'Condition',
+    category:'WATCH',imageUrls:[original,alternate]}]);
+  assert.deepEqual(storefrontPhotos((await enquiryCatalogue()).items[0]),[
+    {url:original,tone:'original'},{url:alternate,tone:'original'}]);
+  assert.deepEqual(watchPhotoUrls([original,alternate]),[]);
+  assert.deepEqual(storefrontPhotos({imageUrls:[original,'/collection/../private.jpeg']}),[]);
+  for (photos of [{alternate:original},{alternate,portrait:'/collection/studio.png'},{}]) {
+    await assert.rejects(enquiryCatalogue(),/Invalid photography/);
+  }
 });
 
 test('a blocked or incomplete collection is not treated as an empty selection', async t => {

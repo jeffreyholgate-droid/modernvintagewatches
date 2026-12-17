@@ -138,5 +138,12 @@ export function storefrontPhotos(item?: {
   if (cover && item?.imageUrls.includes(cover.sourceUrl)) {
     return [{ url: cover.sourceUrl, creamUrl: cover.imageUrl, tone: 'original' }];
   }
+  // Only the immutable two-view enquiry gallery uses local originals.
+  // Keep the HTTPS-only checks for supplier imports and photo review.
+  const local=item?.imageUrls;
+  if (!cover && !item?.photoReview && local?.length===2 && local[0]!==local[1] &&
+    local.every(url=>typeof url==='string' && /^\/collection\/[a-f0-9]{64}\.(?:jpeg|jpg|png|webp)$/.test(url))) {
+    return local.map(url=>({url,tone:'original'}));
+  }
   return displayWatchPhotos(item?.imageUrls, item?.photoReview);
 }

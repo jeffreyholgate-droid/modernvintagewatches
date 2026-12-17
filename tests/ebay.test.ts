@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EbayClient, evaluatePurchasableItem, evaluateRefreshItem } from '../server/ebay.js';
 import { Category } from '../types.js';
+import { discoveryIds, discoveryQueries } from '../server/watch-discovery.js';
 
 const id = 'v1|123456789012|0';
 const active = () => ({
@@ -89,7 +90,7 @@ test('search accepts modern model descriptions but blocks whole-word mod listing
     globalThis.fetch = async (input) => String(input).endsWith('/identity/v1/oauth2/token')
       ? new Response(JSON.stringify({ access_token: 'test-token' }), { status: 200 })
       : new Response(JSON.stringify({ itemSummaries: titles.map((title, index) => ({
-          ...active(), title, itemId: `v1|12345678901${index}|0`,
+          ...active(), condition:'Pre-owned - Excellent', title, itemId: `v1|12345678901${index}|0`,
           itemWebUrl: `https://www.ebay.co.uk/itm/12345678901${index}`,
         })) }), { status: 200 });
     try {
@@ -98,6 +99,45 @@ test('search accepts modern model descriptions but blocks whole-word mod listing
       assert.equal(items[0].shippingGbp, 12.5);
     } finally { globalThis.fetch = originalFetch; }
   });
+});
+
+test('UK pre-owned searches rotate models and exclude new or ambiguous stock even when eBay returns it', async t=>{
+  const groups=Array.from({length:4},(_,day)=>discoveryQueries(day*86_400_000));
+  assert.equal(new Set(groups.flat()).size,25);
+  assert.deepEqual(discoveryQueries(4*86_400_000),groups[0]);
+  await withEnvironment({EBAY_CLIENT_ID:'test-client',EBAY_CLIENT_SECRET:'test-secret',EBAY_ENV:'sandbox'},async()=>{
+    t.mock.method(globalThis,'fetch',async(input:string)=>{
+      const url=new URL(input);
+      if(url.pathname.endsWith('/token')) return Response.json({access_token:'token'});
+      const item={...active(),title:'Tudor Black Bay',itemWebUrl:'https://www.ebay.co.uk/itm/123456789012'};
+      if(!url.pathname.endsWith('/search'))return Response.json({...item,condition:'New'});
+      assert.equal(url.searchParams.get('q'),'Tudor Black Bay');
+      assert.equal(url.searchParams.get('limit'),'100');
+      assert.match(url.searchParams.get('filter')!,/itemLocationCountry:GB,buyingOptions:\{FIXED_PRICE\},conditions:\{USED\}/);
+      return Response.json({itemSummaries:[item,{...item,condition:'New'},{...item,condition:'Pre-owned - Good'}]});
+    });
+    const ebay=new EbayClient();
+    assert.equal((await ebay.searchItems(Category.WATCH,2000,3000,'Tudor Black Bay')).length,1);
+    await assert.rejects(ebay.getSourceItem(id,Category.WATCH,true),/EBAY_ITEM_INELIGIBLE/);
+  });
+});
+
+test('detail budget goes to distinct new candidates with photo coverage and seller history across searches',()=>{
+  const pages=Array.from({length:3},(_,page)=>Array.from({length:100},(_,i)=>({
+    id:'',ebayItemId:'v1|'+(1000+100*page+i)+'|0',url:'',titleRaw:'Watch',priceGbp:2100,shippingGbp:0,
+    sellerName:'example',sellerFeedbackPercent:99,sellerFeedbackScore:100,category:Category.WATCH,
+    locationCountry:'GB',status:'ACTIVE',firstSeenAt:'',lastSeenAt:'',
+    imageUrls:Array.from({length:5},(_,j)=>'https://i.ebayimg.com/images/'+j+'.jpg'),
+  })));
+  pages[1][0].imageUrls.fill(pages[1][0].imageUrls[0]);
+  pages[0][1].sellerFeedbackPercent=70;
+  pages[1][1]=pages[2][0];
+  const policy={priceMin:{WATCH:1500,HANDBAG:0,JEWELLERY:0},priceMax:{WATCH:6000,HANDBAG:0,JEWELLERY:0},
+    sellerMinScore:50,sellerMinFeedback:95,blockKeywords:''};
+  const result=discoveryIds(pages,new Set([pages[0][0].ebayItemId]),policy);
+  assert.equal(result.length,50);
+  assert.equal(new Set(result).size,50);
+  assert.deepEqual(result.slice(0,4),['v1|1200|0','v1|1201|0','v1|1002|0','v1|1102|0']);
 });
 
 test('verification reads OAuth and the exact encoded source item, distinguishing not-found from upstream failure', async () => {

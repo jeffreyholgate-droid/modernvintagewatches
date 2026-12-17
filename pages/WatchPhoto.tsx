@@ -20,7 +20,7 @@ export function WatchPhoto({ photo, alt, eager = false, originalView = false, on
   const url = espresso || cream || (oak ? oakPhotoPath(oak) : photo?.url);
   const shadowId = `${clipId}-shadow`;
   return <div style={espresso && squareUrl === espresso ? { aspectRatio: '1' } : undefined}
-    className={`watch-photo-frame${studio ? ' watch-photo-studio' : ''}${oak ? ' watch-photo-oak' : ''}${photo?.creamUrl ? ' watch-photo-cream' : ''}${photo?.espressoUrl ? ' watch-photo-espresso' : ''}${originalView ? ' watch-photo-original' : ''}`}>
+    className={`watch-photo-frame${studio ? ' watch-photo-studio' : ''}${oak ? ' watch-photo-oak' : ''}${photo?.creamUrl ? ' watch-photo-cream' : ''}${photo?.espressoUrl ? ' watch-photo-espresso' : ''}${originalView ? ' watch-photo-original' : ''}${enquiryOnly && !photo?.creamUrl && !photo?.espressoUrl ? ' watch-photo-local' : ''}`}>
     {photo && url && failedUrl !== url ?
       mask && studio ? <svg className="watch-photo-cutout" viewBox={studio.viewBox}
         role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={!alt}>

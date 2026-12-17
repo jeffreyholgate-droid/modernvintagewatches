@@ -6,6 +6,7 @@ type EbayBrowseSearchResponse = {
 
 type EbayBrowseItem = {
   itemId?: string;
+  condition?: string;
   title?: string;
   shortDescription?: string;
   itemWebUrl?: string;
@@ -118,7 +119,7 @@ export class EbayClient {
     }
   }
 
-  async searchItems(category: Category, priceMin: number, priceMax: number): Promise<EbayItem[]> {
+  async searchItems(category: Category, priceMin: number, priceMax: number, query='watch'): Promise<EbayItem[]> {
     if (this.mode !== 'REAL') {
       return this.generateMockItems(category, priceMin, priceMax);
     }
@@ -129,8 +130,6 @@ export class EbayClient {
 
     const token = await this.getAccessToken();
 
-    const query = 'watch';
-
     const marketplaceId = process.env.EBAY_MARKETPLACE_ID || 'EBAY_GB';
     const baseUrl =
       (process.env.EBAY_ENV || 'production').toLowerCase() === 'sandbox'
@@ -139,15 +138,11 @@ export class EbayClient {
 
     const url = new URL(`${baseUrl}/buy/browse/v1/item_summary/search`);
     url.searchParams.set('q', query);
-    url.searchParams.set('limit', '50');
-    url.searchParams.set(
-  'filter',
-  [
-    `price:[${priceMin}..${priceMax}]`,
-    'priceCurrency:GBP',
-    'itemLocationCountry:GB',
-  ].join(',')
-);
+    url.searchParams.set('limit', '100');
+    url.searchParams.set('filter', [
+      `price:[${priceMin}..${priceMax}]`, 'priceCurrency:GBP',
+      'itemLocationCountry:GB', 'buyingOptions:{FIXED_PRICE}', 'conditions:{USED}',
+    ].join(','));
     url.searchParams.set('sort', 'newlyListed');
     url.searchParams.set('category_ids', '31387');
 
@@ -168,7 +163,7 @@ export class EbayClient {
     const items = Array.isArray(json.itemSummaries) ? json.itemSummaries : [];
 
     return items
-      .filter((item) => this.isAllowedWatchListing(item, priceMin, priceMax))
+      .filter((item) => /^Pre-owned\b/i.test(item.condition ?? '') && this.isAllowedWatchListing(item, priceMin, priceMax))
       .map((item) => this.mapBrowseItemToEbayItem(item, category))
       .filter((item): item is EbayItem => Boolean(item));
   }
@@ -183,9 +178,11 @@ export class EbayClient {
   }
 
   /** Full current source data. Null means confirmed unavailable; uncertain evidence throws. */
-  async getSourceItem(itemId: string, category: Category): Promise<EbayItem | null> {
+  async getSourceItem(itemId: string, category: Category, discovery=false): Promise<EbayItem | null> {
     const item = await this.getBrowseItem(itemId);
     if (item === null || evaluateRefreshItem(item, itemId) === null) return null;
+    if (discovery && (!/^Pre-owned\b/i.test(item.condition ?? '') ||
+      !this.isAllowedWatchListing(item,0,Number.MAX_SAFE_INTEGER))) throw new Error('EBAY_ITEM_INELIGIBLE');
     const mapped = this.mapBrowseItemToEbayItem(item, category);
     if (!mapped || !mapped.imageUrls.length || !item.seller?.username ||
         !Number.isFinite(mapped.sellerFeedbackPercent) || mapped.sellerFeedbackPercent < 0 || mapped.sellerFeedbackPercent > 100 ||

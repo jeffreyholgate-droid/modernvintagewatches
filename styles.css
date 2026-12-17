@@ -29,6 +29,7 @@
 .watch-photo-cream { aspect-ratio: 4 / 5; padding: 0; background: #ede8de; }
 .watch-photo-espresso { aspect-ratio: 4 / 5; padding: 0; background: #26150d; }
 .watch-photo-original { background: #f2f1ee; }
+.watch-photo-local { aspect-ratio: 4 / 5; padding: 0; background: #fff; }
 
 .watch-photo-frame > img {
   width: 100%;

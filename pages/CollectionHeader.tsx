@@ -35,7 +35,7 @@ export function CollectionHeader({isNew=false,filters,count,ready,brands}:{
           <h1 className="collection-title mt-2 text-3xl md:text-4xl tracking-tight">{isNew?'New watches':'Pre-owned watches'}</h1>
           <p className="mt-3 text-sm text-muted max-w-xl leading-relaxed">
             {enquiryOnly ? (isNew?'Explore the range by reference. Stock photographs illustrate each model. Enquire for availability and a current price.':
-              'Compare each studio portrait with the original photograph. These examples guide our search for a watch that suits you.') : isNew?'Explore selected references and stock photographs. Prices are estimates. Orders are closed.':
+              'Explore the original photographs and condition notes. Each example guides our search for a similar watch on your behalf.') : isNew?'Explore selected references and stock photographs. Prices are estimates. Orders are closed.':
               'Compare each studio portrait with the original photograph. UK delivery is included in the estimate.'}
           </p>
         </div>
