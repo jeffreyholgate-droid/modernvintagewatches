@@ -21,6 +21,27 @@ for (const key of ['VERCEL', 'VERCEL_ENV', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROL
 const source = 'https://i.ebayimg.com/images/g/photo/s-l1600.jpg';
 const detail = 'https://i.ebayimg.com/images/g/detail/s-l1600.jpg';
 const date = '2026-11-01T00:00:00Z';
+test('admin discovery checks do not refresh, withdraw, log an import or expose source data',async t=>{
+  const {item,call}=await fixture(86);
+  const before=await getItemById(item.id);
+  const count=(await getLogs()).length;
+  const old=process.env.ALLOW_MOCK_EBAY;
+  process.env.ALLOW_MOCK_EBAY='true';
+  t.after(()=>{if(old===undefined)delete process.env.ALLOW_MOCK_EBAY;else process.env.ALLOW_MOCK_EBAY=old});
+  const query=t.mock.method(EbayClient.prototype,'searchItems',async()=>[item]);
+  const detailLookup=t.mock.method(EbayClient.prototype,'getSourceItem',async()=>null);
+  const body={action:'checkDiscovery'};
+  assert.equal((await call(ingest,'POST',body)).status,401);
+  assert.equal(query.mock.callCount(),0);
+  const result=await call(ingest,'POST',body,true);
+  assert.equal(result.readOnly,true);
+  assert.equal(result.searches,7);
+  assert.equal(result.discovered,0);
+  assert.equal(result.summaries,7);
+  assert.equal(detailLookup.mock.callCount(),0);
+  assert.equal((await getLogs()).length,count);
+  assert.deepEqual(await getItemById(item.id),before);
+});
 async function fixture(n: number) {
   const item: AppStateItem = {
     id: 'test-photo-' + n, ebayItemId: 'v1|' + (100 + n) + '|0', url: 'https://www.ebay.co.uk/itm/' + (100 + n),

@@ -46,7 +46,10 @@ export default async function handler(req: any, res: any) {
   let body: any;
   try { body = await readJson(req); }
   catch { return json(res, 400, { error: 'INVALID_JSON' }); }
-  if (body?.action !== undefined) return json(res, 400, { error: 'BAD_REQUEST' });
+  // An explicit action also fails closed on older deployments, where every
+  // named action is rejected. Never let a diagnostic fall through to import.
+  const checkOnly=body?.action==='checkDiscovery';
+  if (body?.action !== undefined && !checkOnly) return json(res, 400, { error: 'BAD_REQUEST' });
   try {
     const settings = await getSettings();
     const priceMin = Number(body?.overrides?.priceMin?.WATCH ?? settings.priceMin.WATCH);
@@ -56,13 +59,15 @@ export default async function handler(req: any, res: any) {
     }
     const policy = { ...settings, priceMin: { ...settings.priceMin, WATCH: priceMin }, priceMax: { ...settings.priceMax, WATCH: priceMax } };
     const ebay = new EbayClient();
-    await log('INFO', 'INGEST: refreshing stored source offers and searching current watches');
+    if(!checkOnly) await log('INFO', 'INGEST: refreshing stored source offers and searching current watches');
     const [existing, pages] = await Promise.all([
       listItems({ publishedOnly: false }),
       Promise.all(discoveryQueries().map(q=>ebay.searchItems(Category.WATCH, priceMin, priceMax, q))),
     ]);
     const known=new Set(existing.map(item=>item.ebayItemId));
     const candidates = discoveryIds(pages,known,policy);
+    if(checkOnly) return json(res,200,{readOnly:true,searches:pages.length,
+      summaries:pages.reduce((n,page)=>n+page.length,0),discovered:candidates.length});
     const plan = await planInventoryRefresh({
       existing,
       candidateIds: candidates,

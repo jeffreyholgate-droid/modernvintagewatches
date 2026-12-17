@@ -193,6 +193,15 @@ export async function retailHandler(req: any, res: any) {
     let body;
     try { body = await readJson(req); } catch { return json(res,400,{error:'RETAIL_INVALID'}); }
     const action = body?.action;
+    // Exercise the same bounded reader and parser without writing the offer
+    // book, changing refresh dates or changing a selection.
+    if(action==='checkDiscovery'){
+      const run=connected().entries.get(body.source);
+      if(!run)return json(res,400,{error:'RETAIL_INVALID'});
+      const result=await run();
+      return json(res,200,{readOnly:true,checked:result.checked,verified:result.offers.length,
+        complete:result.complete,issue:result.issue});
+    }
     if(action==='newPreview'){
       const data=queue(book,settings);
       data.newPreview=await setNewPreview(data,body);
